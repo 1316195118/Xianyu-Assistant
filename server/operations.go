@@ -1202,6 +1202,20 @@ func handleOperationsLots(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// nextVersionAfter 生成一个严格晚于 current 的版本号。
+// 毫秒时间戳在极快连续写入时会重复，导致乐观锁的「陈旧版本」判断失效；
+// 这里在重复时把当前版本解析出来 +1ms，保证每次保存都推进版本。
+func nextVersionAfter(current string) string {
+	ts := versionStr()
+	if current == "" || ts > current {
+		return ts
+	}
+	if t, err := time.Parse("2006-01-02 15:04:05.000", current); err == nil {
+		return t.Add(time.Millisecond).Format("2006-01-02 15:04:05.000")
+	}
+	return ts
+}
+
 func handleOperationsLotMeta(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -1228,7 +1242,6 @@ func handleOperationsLotMeta(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "采购批次不存在")
 		return
 	}
-	ts := versionStr()
 	tx, err := db.Begin()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "开启事务失败")
@@ -1238,6 +1251,9 @@ func handleOperationsLotMeta(w http.ResponseWriter, r *http.Request) {
 	var currentUpdatedAt string
 	_ = tx.QueryRow(`SELECT updated_at FROM purchase_lot_meta WHERE shop_id=? AND item_id=?`, sid, in.ItemID).
 		Scan(&currentUpdatedAt)
+	// 乐观锁版本号必须严格递增：同一毫秒内连续保存时，时间戳会与当前版本相同，
+	// 导致陈旧版本校验失效（CI 快速测试曾偶发 200 而非 409）。强制至少 +1ms。
+	ts := nextVersionAfter(currentUpdatedAt)
 	if in.ExpectedUpdatedAt != "" && in.ExpectedUpdatedAt != currentUpdatedAt {
 		_ = tx.Rollback()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
