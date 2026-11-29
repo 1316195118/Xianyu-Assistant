@@ -16,6 +16,8 @@ xianyu-stat-linux-amd64
 xianyu-stat-linux-arm64
 server/xianyu-stat.exe
 *.exe
+*.exe~
+build/
 *.dll
 *.so
 *.dylib

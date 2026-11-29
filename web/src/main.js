@@ -4,6 +4,7 @@ import './style.css'
 import './design-system.css'
 import './desktop.css'
 import './theme'
+import { initInteractions } from './interactions'
 import { applyPageMeta, publicPageForPath } from './seo'
 
 const publicLoaders = {
@@ -13,6 +14,7 @@ const publicLoaders = {
 }
 
 async function mountPage() {
+  initInteractions()
   const page = publicPageForPath(location.pathname)
   if (publicLoaders[page]) {
     applyPageMeta(page, { canonicalPath: location.pathname })

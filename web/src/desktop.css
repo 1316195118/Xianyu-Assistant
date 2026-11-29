@@ -638,3 +638,171 @@ html[data-theme="dark"] .tip {
   border-color: color-mix(in srgb, var(--brand) 22%, var(--border));
   color: color-mix(in srgb, var(--brand) 58%, var(--text-3));
 }
+
+/* ============================================================
+   v5.4 指针交互层（仅鼠标设备，手机端完全不跑）
+   1) 指针响应背景：主画布极光随鼠标缓慢偏移（±22px，极轻）；
+   2) 光标聚光灯：全局柔光斑，仅在卡片上方浮现；
+   3) 点击涟漪：按钮 / 芯片点击处一圈紫色扩散。
+   JS 见 web/src/interactions.js；尊重 prefers-reduced-motion。
+   ============================================================ */
+@media (min-width: 601px) and (pointer: fine), (min-width: 901px) {
+  /* 1) 背景光晕跟随：叠加一层随变量位移的极弱光斑 */
+  .main {
+    position: relative;
+    isolation: isolate;
+  }
+  .main::before {
+    content: "";
+    position: absolute; inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background: radial-gradient(520px 420px at
+        calc(50% + var(--pointer-x, 0) * 22px)
+        calc(38% + var(--pointer-y, 0) * 22px),
+      rgba(124, 106, 255, .055), transparent 70%);
+  }
+
+  /* 2) 聚光灯：固定柔光斑，只在卡片上方淡入 */
+  .cursor-spotlight {
+    position: fixed; top: 0; left: 0;
+    width: 340px; height: 340px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 5;
+    opacity: 0;
+    transition: opacity .32s var(--ds-ease-out, ease);
+    background: radial-gradient(circle,
+      rgba(139, 124, 255, .13) 0%,
+      rgba(34, 184, 207, .06) 38%,
+      transparent 68%);
+    mix-blend-mode: soft-light;
+    will-change: transform;
+  }
+  .cursor-spotlight.is-on { opacity: 1; }
+  html[data-theme="dark"] .cursor-spotlight {
+    background: radial-gradient(circle,
+      rgba(139, 124, 255, .20) 0%,
+      rgba(34, 184, 207, .08) 40%,
+      transparent 70%);
+  }
+
+  /* 3) 点击涟漪 */
+  .btn, .btn-primary, .chip, .side-nav button, .side-add, .tab-fab {
+    position: relative;
+    overflow: hidden;
+  }
+  .tap-ripple {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    background: currentColor;
+    opacity: .22;
+    transform: scale(0);
+    animation: tapRipple .62s var(--ds-ease-out, ease-out) forwards;
+  }
+  @keyframes tapRipple {
+    from { transform: scale(0); opacity: .22; }
+    to   { transform: scale(1); opacity: 0; }
+  }
+}
+
+/* 减少动态效果：全局光斑不显示、涟漪不扩散 */
+@media (prefers-reduced-motion: reduce) {
+  .cursor-spotlight { display: none; }
+  .tap-ripple { animation: none; opacity: 0; }
+}
+
+/* ============================================================
+   v5.5 侧栏「两条对齐线」（学习抖音设计原则）
+   - 第一条线 --rail-ico：所有图标左边缘对齐（品牌 / 导航 / 按钮 / 退出）
+   - 第二条线 --rail-txt：所有文字左边缘对齐（品牌名 / 导航项 / 按钮文字）
+   - 图标统一 18px 槽位 + 14px 间距 → 文字线 = 图标线 + 32px
+   - 顺手移除说明书式冗余小字（副标题 / 底部灰色说明 / 重复隐私链接）
+   - 窄窗口图标栏模式：两条线合并居中，仍严格对齐
+   - 手机端（≤900px 触屏）：完全不受影响
+   ============================================================ */
+@media (min-width: 601px) and (pointer: fine), (min-width: 901px) {
+  :root {
+    --rail-ico: 16px;   /* 第一条对齐线：图标左边缘 */
+    --rail-txt: 48px;   /* 第二条对齐线：文字左边缘 */
+    --rail-slot: 18px;  /* 图标统一槽位 */
+  }
+
+  /* 品牌区：图标与文字精确落在两条线上 */
+  .side-brand {
+    padding-inline: var(--rail-ico) !important;
+    gap: 14px;
+  }
+  .side-brand .brand-mark {
+    width: var(--rail-slot); height: var(--rail-slot);
+    flex: 0 0 var(--rail-slot);
+    border-radius: 6px;
+    font-size: 12px;
+    margin: 0;
+  }
+  .side-brand-text b { font-size: 15px; }
+
+  /* 导航项：图标线 = padding-left，文字线 = 图标线 + 槽位 + 间距 */
+  .side-nav { padding-inline: calc(var(--rail-ico) - 13px) !important; }
+  .side-nav button {
+    padding-left: 13px !important;
+    gap: 14px;
+  }
+  .side-nav button svg {
+    width: var(--rail-slot); height: var(--rail-slot);
+    flex: 0 0 var(--rail-slot);
+  }
+  /* 选中态不再平移图标，避免脱离对齐线 */
+  .side-nav button.active svg,
+  .side-nav button.active:hover svg { transform: scale(1.06); }
+
+  /* 底部主按钮：改为左对齐（原居中破坏对齐线） */
+  .side-foot { padding-inline: 0 !important; }
+  .side-add {
+    justify-content: flex-start !important;
+    padding-left: var(--rail-ico) !important;
+    gap: 14px;
+    text-align: left;
+  }
+  .side-add svg {
+    width: var(--rail-slot); height: var(--rail-slot);
+    flex: 0 0 var(--rail-slot);
+  }
+
+  /* 退出登录：补图标并与导航项对齐两条线 */
+  .side-logout {
+    display: flex; align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 40px;
+    margin-inline: calc(var(--rail-ico) - 13px);
+    padding: 0 13px !important;
+    border-radius: 8px;
+    font-size: var(--fs-md);
+    transition: background .15s ease, color .15s ease;
+  }
+  .side-logout svg {
+    width: var(--rail-slot); height: var(--rail-slot);
+    flex: 0 0 var(--rail-slot);
+  }
+  .side-logout:hover { background: rgba(124, 106, 255, .12); }
+  .side-ver, .side-legal { display: none !important; }
+}
+
+/* 窄窗口图标栏：两条线合并为单一居中线，仍严格对齐 */
+@media (min-width: 601px) and (max-width: 1240px) and (pointer: fine) {
+  .side-brand,
+  .side-nav,
+  .side-foot,
+  .side-nav button,
+  .side-add,
+  .side-logout {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  .side-brand { justify-content: center !important; gap: 0 !important; }
+  .side-nav button,
+  .side-add,
+  .side-logout { justify-content: center !important; gap: 0 !important; }
+}

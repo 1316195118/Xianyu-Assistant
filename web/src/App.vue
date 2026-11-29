@@ -841,7 +841,7 @@ function goSettingsFromModal() {
     <aside class="sidebar">
       <div class="side-brand">
         <span class="brand-mark">鱼</span>
-        <span class="side-brand-text"><b>闲鱼售卖统计</b><small>经营数据看板</small></span>
+        <span class="side-brand-text"><b>闲鱼售卖统计</b></span>
       </div>
       <nav class="side-nav">
         <button v-for="n in navItems" :key="n.key" :class="{ active: view === n.key }" :aria-current="view === n.key ? 'page' : undefined"
@@ -855,9 +855,10 @@ function goSettingsFromModal() {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           上传截图录入
         </button>
-        <button v-if="authEnabled" class="side-logout" @click="doLogout">退出登录</button>
-        <a class="side-legal" href="/privacy">隐私政策</a>
-        <div class="side-ver muted">数据仅存你的服务器 · 离线可用</div>
+        <button v-if="authEnabled" class="side-logout" @click="doLogout">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>退出登录</span>
+        </button>
       </div>
     </aside>
 
