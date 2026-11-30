@@ -806,3 +806,35 @@ html[data-theme="dark"] .tip {
   .side-add,
   .side-logout { justify-content: center !important; gap: 0 !important; }
 }
+
+/* ============================================================
+   v5.6 表单布局优化（学习抖音「布局方式看使用场景」）
+   视频要点：注册/结账类表单 = 名称在上 + 输入区全宽 + 按顺序
+   + 错误提示有空间 + 容纳较长内容。项目表单前三条已符合；
+   本层只做「错误提示更醒目 + 输入区舒展」，不改字段排布高度
+   （实测 min-height 预留会让两列字段间出现断层，反而更乱）。
+   - 仅桌面；设置页已符合「左右排/按组归类/每项单独保存」，不动。
+   - 手机端布局不动；明细表 / 联单禁区不碰。
+   ============================================================ */
+@media (min-width: 601px) and (pointer: fine), (min-width: 901px) {
+  /* 错误提示：独立成行、带左侧刻度与淡红底，位置稳定不挤压输入框 */
+  .modal .field-err {
+    display: block;
+    padding: 4px 9px;
+    border-left: 2px solid var(--up);
+    border-radius: 0 6px 6px 0;
+    background: var(--up-soft);
+    line-height: 1.45;
+  }
+  /* 输入区在桌面更舒展，长内容不被截断 */
+  .modal .form-grid .input,
+  .modal .form-grid .select,
+  .modal .field .input,
+  .modal .field .select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  /* 商品名等长文本字段：输入框获得更多横向空间 */
+  .modal .field input[type="text"] { min-width: 0; }
+}
