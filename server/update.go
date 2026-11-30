@@ -18,6 +18,22 @@ import (
 	"unicode"
 )
 
+// redactProxyURL 去掉代理 URL 中的 userinfo，避免 http://user:pass@host 凭证回显到前端/日志。
+func redactProxyURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "(已配置)"
+	}
+	if u.User != nil {
+		u.User = nil
+		return u.String()
+	}
+	return u.String()
+}
+
 // ============================================================
 // 在线更新：从 GitHub Release 拉取对应平台二进制，容器内自替换并重启。
 //
@@ -292,7 +308,7 @@ func handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		"current":   buildVersion,
 		"repo":      updateRepoName(),
 		"has_proxy": updateProxy() != "",
-		"proxy":     updateProxy(),
+		"proxy":     redactProxyURL(updateProxy()),
 		"platform":  updateGOOS + "/" + updateGOARCH,
 		"can_apply": updateGOOS == "linux" && updateGOARCH == "amd64",
 	}

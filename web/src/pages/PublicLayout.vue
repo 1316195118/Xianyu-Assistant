@@ -20,6 +20,7 @@ defineProps({
         </span>
       </a>
       <nav class="public-nav" aria-label="公开页面导航">
+        <a href="/about">关于鱼助手</a>
         <a href="/privacy">隐私政策</a>
         <a href="/terms">服务条款</a>
         <a class="public-back" href="/">返回应用</a>
@@ -39,6 +40,7 @@ defineProps({
     <footer class="public-footer">
       <span>© {{ new Date().getFullYear() }} 鱼助手 · 自托管经营账本</span>
       <span class="public-footer-links">
+        <a href="/about">关于</a>
         <a href="/privacy">隐私政策</a>
         <a href="/terms">服务条款</a>
       </span>

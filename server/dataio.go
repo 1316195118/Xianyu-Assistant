@@ -106,7 +106,7 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := collectExport(shopID(r))
 	if err != nil {
-		writeError(w, 500, "导出失败: "+err.Error())
+		writeServerError(w, "导出", err)
 		return
 	}
 	// scope=filtered：导出当前筛选条件下的记录（CSV），JSON 完整包仍是全量备份
@@ -166,7 +166,7 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 		summary := buildMonthlySummarySheet(styles, shopID(r), b.Items)
 		data, err := buildXLSXMulti([]*xlSheet{detail, summary}, styles)
 		if err != nil {
-			writeError(w, 500, "生成 Excel 失败: "+err.Error())
+			writeServerError(w, "生成 Excel", err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -244,7 +244,7 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := createBackup("before-import"); err != nil {
-		writeError(w, 500, "导入前备份失败，已中止导入："+err.Error())
+		writeServerError(w, "导入前备份（已中止导入）", err)
 		return
 	}
 
@@ -330,7 +330,7 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 			it.SellPrice, it.SellFee, it.SellWuyouFee, it.SellNet, it.SellShipping, it.SellShipTag, it.SellOrderNo, it.SellTime, it.SellCounterparty,
 			it.Note, normSource(it.Source), created, updated,
 		); err != nil {
-			writeError(w, 500, "导入记录失败: "+err.Error())
+			writeServerError(w, "导入记录", err)
 			return
 		}
 	}
@@ -358,7 +358,7 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		writeError(w, 500, "提交失败: "+err.Error())
+		writeServerError(w, "提交", err)
 		return
 	}
 	writeJSON(w, map[string]interface{}{

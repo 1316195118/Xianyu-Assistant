@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"regexp"
@@ -299,6 +300,15 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// writeServerError 用于 500 类内部错误：详情只进服务端日志，
+// 客户端只收到通用文案，避免 SQLite 错误泄露表名/列名/文件路径。
+func writeServerError(w http.ResponseWriter, action string, err error) {
+	if err != nil {
+		log.Printf("[%s] %v", action, err)
+	}
+	writeError(w, 500, action+"失败，请稍后重试或联系管理员")
 }
 
 func registerAPI(mux *http.ServeMux) {

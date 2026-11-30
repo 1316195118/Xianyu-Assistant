@@ -25,8 +25,9 @@ function effective() {
 
 // 主题切换过渡时长：与 CSS --dur-theme 对齐，留 40ms 余量确保过渡跑完再移除 class。
 const THEME_ANIM_MS = 320
-// 移动端浏览器 / PWA 状态栏颜色跟随主题，避免深色模式下顶部仍是亮黄一条。
-const THEME_META_COLOR = { light: '#f7a600', dark: '#12161c' }
+// 移动端浏览器 / PWA 状态栏颜色跟随主题，与新 UI 的电光紫品牌色保持一致；
+// 深色模式下用曜石底色，避免浅紫状态栏与深色页面割裂。
+const THEME_META_COLOR = { light: '#6d5bf5', dark: '#0c0e17' }
 function syncMetaColor(mode) {
   try {
     let meta = document.querySelector('meta[name="theme-color"]')

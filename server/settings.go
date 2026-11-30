@@ -179,7 +179,7 @@ func handleSettingsTest(w http.ResponseWriter, r *http.Request) {
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequest("POST", strings.TrimRight(base, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeServerError(w, "操作", err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")

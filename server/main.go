@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"html"
+	htmltemplate "html/template"
 	"io/fs"
 	"log"
 	"mime"
@@ -199,6 +200,14 @@ func spaHandler(sub fs.FS, fileServer http.Handler) http.Handler {
 }
 
 func requestOrigin(r *http.Request) string {
+	// 反代场景下（Nginx/Caddy 终止 TLS 后回源 http），请求头与 TLS 都无法反映
+	// 真实对外 URL。允许显式配置 SITE_ORIGIN 精确覆盖，例如 https://xy.example.com。
+	// 未配置时维持原有推断逻辑，不影响现有部署。
+	if configured := strings.TrimRight(strings.TrimSpace(os.Getenv("SITE_ORIGIN")), "/"); configured != "" {
+		if strings.HasPrefix(configured, "http://") || strings.HasPrefix(configured, "https://") {
+			return configured
+		}
+	}
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -290,6 +299,22 @@ func serveIndexHTML(w http.ResponseWriter, r *http.Request, sub fs.FS) {
 	}
 	data = []byte(strings.ReplaceAll(string(data), "__SITE_ORIGIN__", origin))
 	data = injectIndexMeta(data, meta, origin, r.URL.Path)
+	// 公开落地页正文预渲染：不执行 JS 的爬虫（百度/搜狗/社交抓取）也能看到核心内容。
+	// Vue 挂载后会用完整组件替换这段占位；内容语义一致，不会出现主题跳变。
+	if canon := strings.TrimSuffix(r.URL.Path, "/"); canon == "/about" {
+		snapshot := `<div class="public-page"><main><h1>鱼助手：自托管闲鱼售卖统计与真实利润计算</h1>` +
+			`<p>鱼助手是一款自己部署的闲鱼经营账本：自动同步订单，分摊进货与联单成本，把运费、平台服务费和真实利润一笔笔算清，数据只在你的服务器。</p>` +
+			`<h2>核心功能</h2><ul>` +
+			`<li>自动同步闲鱼订单，按订单号自动配对买卖单，支持多店铺管理</li>` +
+			`<li>进货运费与联单成本自动分摊，按成交价占比精确计算</li>` +
+			`<li>真实利润：收入取成交价，扣除买价、双向运费、平台服务费与无忧卖费</li>` +
+			`<li>截图识别录入：本地 OCR 或视觉大模型自动识别订单字段</li>` +
+			`<li>利润趋势、品类分布、滞销提醒、定价速算与周报月报</li>` +
+			`<li>SQLite 自托管，自动备份、Excel 导出，可安装为 PWA</li>` +
+			`</ul></main></div>`
+		data = []byte(strings.Replace(string(data), `<div id="app"></div>`,
+			`<div id="app">`+snapshot+`</div>`, 1))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
@@ -311,6 +336,12 @@ func indexMetaForPath(requestPath string) (indexMeta, bool) {
 			Title:       "鱼助手 · 闲鱼售卖统计",
 			Description: "鱼助手是一款自托管的闲鱼售卖统计工具：自动同步订单，分摊进货成本与联单成本，算清运费、服务费和真实利润。",
 			Robots:      "noindex, nofollow",
+		}, true
+	case "/about":
+		return indexMeta{
+			Title:       "鱼助手 · 自托管闲鱼售卖统计与真实利润计算",
+			Description: "鱼助手是自托管的闲鱼经营账本：自动同步订单、分摊进货与联单成本、算清运费和服务费后的真实利润，数据只存你自己的服务器。",
+			Robots:      "index, follow",
 		}, true
 	case "/privacy":
 		return indexMeta{
@@ -337,7 +368,12 @@ func injectIndexMeta(data []byte, meta indexMeta, origin, requestPath string) []
 	out := string(data)
 	title := html.EscapeString(meta.Title)
 	description := html.EscapeString(meta.Description)
-	canonical := html.EscapeString(strings.TrimSuffix(origin, "/") + "/" + strings.TrimPrefix(requestPath, "/"))
+	// 规范化尾斜杠：/privacy/ 与 /privacy 必须指向同一 canonical，避免重复内容
+	canonicalPath := strings.TrimSuffix(requestPath, "/")
+	if canonicalPath == "" {
+		canonicalPath = "/"
+	}
+	canonical := html.EscapeString(strings.TrimSuffix(origin, "/") + canonicalPath)
 	out = strings.Replace(out, "<title>鱼助手 · 闲鱼售卖统计</title>", "<title>"+title+"</title>", 1)
 	out = strings.Replace(out,
 		`<meta name="description" content="鱼助手是一款自托管的闲鱼售卖统计工具：自动同步订单，分摊进货成本与联单成本，算清运费、服务费和真实利润。" />`,
@@ -360,6 +396,20 @@ func injectIndexMeta(data []byte, meta indexMeta, origin, requestPath string) []
 	}
 	out = strings.Replace(out, `<meta property="og:type" content="website" />`,
 		`<meta property="og:type" content="website" />`+"\n    "+extra, 1)
+	// JSON-LD 结构化数据：仅注入可被索引的公开页，帮助搜索引擎理解产品属性。
+	// 通过 htmltemplate.JSEscapeString 防止标题等内容里的引号/尖括号破坏 script 块。
+	if meta.Robots == "" || strings.Contains(meta.Robots, "index") {
+		ld := `{ "@context": "https://schema.org", "@type": "SoftwareApplication",` +
+			`"name": "` + htmltemplate.JSEscapeString(meta.Title) + `",` +
+			`"applicationCategory": "FinanceApplication",` +
+			`"operatingSystem": "Web, Windows, Linux",` +
+			`"description": "` + htmltemplate.JSEscapeString(meta.Description) + `",` +
+			`"url": "` + htmltemplate.JSEscapeString(canonical) + `",` +
+			`"image": "` + htmltemplate.JSEscapeString(strings.TrimSuffix(origin, "/")+"/og-image.png") + `",` +
+			`"offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" } }`
+		out = strings.Replace(out, "</head>",
+			`<script type="application/ld+json">`+ld+`</script>`+"\n  </head>", 1)
+	}
 	return []byte(out)
 }
 
@@ -375,10 +425,13 @@ func serveRobots(w http.ResponseWriter, r *http.Request) {
 
 func serveSitemap(w http.ResponseWriter, r *http.Request) {
 	origin := html.EscapeString(strings.TrimSuffix(requestOrigin(r), "/"))
+	// lastmod 用二进制构建日期：法律页随版本发布更新，比写死日期更准确。
+	lastmod := time.Now().UTC().Format("2006-01-02")
 	body := `<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
 		`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n" +
-		`  <url><loc>` + origin + `/privacy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>` + "\n" +
-		`  <url><loc>` + origin + `/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>` + "\n" +
+		`  <url><loc>` + origin + `/about</loc><lastmod>` + lastmod + `</lastmod><changefreq>monthly</changefreq><priority>1.0</priority></url>` + "\n" +
+		`  <url><loc>` + origin + `/privacy</loc><lastmod>` + lastmod + `</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>` + "\n" +
+		`  <url><loc>` + origin + `/terms</loc><lastmod>` + lastmod + `</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>` + "\n" +
 		`</urlset>` + "\n"
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")

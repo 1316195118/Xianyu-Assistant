@@ -75,7 +75,7 @@ async function apply() {
     const r = await api.alipayApply({ plan_id: plan.value.plan_id, order_nos: list, force: overrideSettled.value })
     result.value = r
     step.value = 'done'
-    emit('notify', `已更新 ${r.updated} 条记录的费用`)
+    // 完成页已明显展示「已更新 N 条」并提供撤销，不再弹重复 Toast
     emit('refresh')
   } catch (e) {
     emit('notify', e.message || '写入失败', true)

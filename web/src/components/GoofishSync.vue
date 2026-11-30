@@ -391,8 +391,7 @@ async function ping() {
     // 顺序反了会把刚测出来的「连接正常」立刻抹掉，看起来就像没反应。
     await loadStatus()
     const msg = `连接正常，当前账号「${r.nick || status.value.nick || '闲鱼账号'}」`
-    emit('notify', msg)
-    // 如果同步本身有失效原因，别让一句「连接正常」把它盖住
+    // 结果已在面板 pingMsg 内联显示，不再弹 Toast 双发
     if (!status.value.sync_error && !status.value.expired) pingMsg.value = msg
   } catch (e) {
     // 检测失败后同步刷新失效标记与自动续期开关，避免面板状态落后。
@@ -506,9 +505,12 @@ async function apply() {
     clearReviewTimer()
     step.value = 'done'
     emit('refresh')
-    if (r.added) emit('notify', `已导入 ${r.added} 条到「${shopName.value}」`)
-    if (r.refreshed) emit('notify', `已按最新闲鱼数据补正 ${r.refreshed} 条卖单`)
-    if (!r.added && !r.refreshed && r.message) emit('notify', r.message)
+    // 一次写入只弹一条：两条同时出现会挤占 toast 队列且内容重复
+    const parts = []
+    if (r.added) parts.push(`导入 ${r.added} 条`)
+    if (r.refreshed) parts.push(`补正 ${r.refreshed} 条卖单`)
+    if (parts.length) emit('notify', `${parts.join('、')}到「${shopName.value}」`)
+    else if (r.message) emit('notify', r.message)
   } catch (e) {
     err.value = e.message || '导入失败'
   } finally {

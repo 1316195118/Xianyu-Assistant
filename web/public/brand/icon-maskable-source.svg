@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">鱼助手 Maskable 图标</title>
+  <desc id="desc">全出血电光紫背景，深紫几何鱼形缩小至中心安全区，适配 Android 自适应图标裁切。</desc>
+  <defs>
+    <linearGradient id="icon-bg" x1="70" y1="28" x2="452" y2="490" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a79bff"/>
+      <stop offset=".55" stop-color="#6d5bf5"/>
+      <stop offset="1" stop-color="#4a37c9"/>
+    </linearGradient>
+    <linearGradient id="fish-ink" x1="170" y1="150" x2="396" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#241a5e"/>
+      <stop offset="1" stop-color="#150e3d"/>
+    </linearGradient>
+  </defs>
+  <!-- 全出血：无圆角，铺满整个画布，避免任何 mask 形状露出白角 -->
+  <rect width="512" height="512" fill="url(#icon-bg)"/>
+  <!-- 鱼形整体缩到中心 80% 安全区内（transform-origin 256,256，scale 0.72） -->
+  <g transform="translate(256 256) scale(0.72) translate(-256 -256)">
+    <path d="M177 257 84 177c38 54 38 106 0 160l93-80Z" fill="url(#fish-ink)"/>
+    <path d="M165 257c42-88 148-124 239-77 54 28 66 86 27 130-56 64-183 78-266-13-10-11-10-29 0-40Z" fill="url(#fish-ink)"/>
+    <path d="M217 211c53-32 127-38 185-8-56 13-107 48-140 99-30-17-46-47-45-91Z" fill="#8b7cff" opacity=".28"/>
+    <circle cx="373" cy="241" r="19" fill="#f2efff"/>
+    <circle cx="379" cy="237" r="8" fill="#150e3d"/>
+    <path d="M431 247c-7 13-17 22-31 27" fill="none" stroke="#a79bff" stroke-width="8" stroke-linecap="round"/>
+  </g>
+</svg>

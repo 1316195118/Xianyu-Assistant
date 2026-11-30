@@ -44,6 +44,18 @@ export function initInteractions() {
     return spot
   }
 
+  // 缓存主区元素与其矩形：pointermove 是高频事件，事件回调里读布局会触发强制同步布局。
+  // 矩形只在窗口尺寸变化时重算（滚动不影响视口相对坐标）。
+  let mainEl = null
+  let mainRect = null
+  function measureMain() {
+    mainEl = document.querySelector('.main')
+    mainRect = mainEl ? mainEl.getBoundingClientRect() : null
+  }
+  measureMain()
+  window.addEventListener('resize', measureMain, { passive: true })
+
+  let lastOverCard = false
   function tick() {
     frame = 0
     // 缓动跟随：光斑略滞后于指针，观感更柔和
@@ -51,6 +63,14 @@ export function initInteractions() {
     cy += (ty - cy) * 0.18
     if (spot) {
       spot.style.transform = `translate3d(${cx - 170}px, ${cy - 170}px, 0)`
+      spot.classList.toggle('is-on', lastOverCard)
+    }
+    // 布局读取集中在 rAF 内：背景响应相对主区中心的偏移比例（±1）
+    if (mainRect && mainRect.width > 0 && mainRect.height > 0) {
+      const nx = Math.max(-1, Math.min(1, (tx - (mainRect.left + mainRect.width / 2)) / (mainRect.width / 2)))
+      const ny = Math.max(-1, Math.min(1, (ty - (mainRect.top + mainRect.height / 2)) / (mainRect.height / 2)))
+      root.style.setProperty('--pointer-x', nx.toFixed(3))
+      root.style.setProperty('--pointer-y', ny.toFixed(3))
     }
     if (Math.abs(tx - cx) > 0.5 || Math.abs(ty - cy) > 0.5) schedule()
   }
@@ -63,23 +83,11 @@ export function initInteractions() {
     if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return
     tx = e.clientX
     ty = e.clientY
-
-    // 背景响应：相对主区中心的偏移比例（±1），写入根变量供 CSS 使用
-    const main = document.querySelector('.main')
-    if (main) {
-      const r = main.getBoundingClientRect()
-      const nx = Math.max(-1, Math.min(1, (tx - (r.left + r.width / 2)) / (r.width / 2)))
-      const ny = Math.max(-1, Math.min(1, (ty - (r.top + r.height / 2)) / (r.height / 2)))
-      root.style.setProperty('--pointer-x', nx.toFixed(3))
-      root.style.setProperty('--pointer-y', ny.toFixed(3))
-    }
-
-    // 聚光灯：仅在卡片 / 面板上方显现
-    const overCard = !!(e.target instanceof Element && e.target.closest(
+    // 事件回调只做轻量记录；昂贵的 getBoundingClientRect 已移到 rAF 内（仅 resize 时重算）
+    lastOverCard = !!(e.target instanceof Element && e.target.closest(
       '.card, .kpi-card, .hero-card, .panel, .sum-card, .engine-card, .settings-entry, .group-card'
     ))
-    const el = ensureSpot()
-    el.classList.toggle('is-on', overCard)
+    if (!spot) ensureSpot()
     schedule()
   }, { passive: true })
 

@@ -103,3 +103,19 @@ func TestRobotsAndSitemapUseRequestOrigin(t *testing.T) {
 		t.Fatalf("private app entry point must not be listed in sitemap: %s", body)
 	}
 }
+
+func TestSiteOriginOverrideBehindReverseProxy(t *testing.T) {
+	t.Setenv("SITE_ORIGIN", "https://xy.example.com/")
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/sitemap.xml", nil)
+	rec := httptest.NewRecorder()
+	serveSitemap(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{"https://xy.example.com/privacy", "https://xy.example.com/terms"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("SITE_ORIGIN override missing %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "http://127.0.0.1:8080") || strings.Contains(body, "example.com/") && strings.Contains(body, "/") && !strings.Contains(body, "https://xy.example.com/") {
+		t.Fatalf("sitemap should not leak internal origin: %s", body)
+	}
+}

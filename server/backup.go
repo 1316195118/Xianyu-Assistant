@@ -145,7 +145,7 @@ func handleBackups(w http.ResponseWriter, r *http.Request) {
 	case "POST":
 		name, err := createBackup("manual")
 		if err != nil {
-			writeError(w, 500, "备份失败: "+err.Error())
+			writeServerError(w, "备份", err)
 			return
 		}
 		writeJSON(w, map[string]interface{}{"ok": true, "name": name})

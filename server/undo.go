@@ -598,7 +598,7 @@ func handleUndo(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errUndoConflict) {
 			writeError(w, 409, "记录 id 已存在，无法恢复")
 		} else {
-			writeError(w, 500, "恢复失败: "+err.Error())
+			writeServerError(w, "恢复", err)
 		}
 		return
 	}

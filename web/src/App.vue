@@ -399,6 +399,17 @@ onMounted(() => {
   window.addEventListener('focusout', onInputFocusOut)
   window.addEventListener('paste', onPaste)
   setTimeout(consumeSharedImage, 500)
+  // PWA shortcut「记一笔」：从桌面图标长按菜单进入时直接打开录入弹窗。
+  // 用 replaceState 清掉参数，避免刷新后重复打开；share_target 的 ?share=1 走另一条链路。
+  try {
+    const params = new URLSearchParams(location.search)
+    if (params.get('shortcut') === 'add' && !showModal.value) {
+      params.delete('shortcut')
+      const qs = params.toString()
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash)
+      openAdd()
+    }
+  } catch (e) { /* 参数解析失败时静默，不影响正常进入 */ }
   onScroll()
 })
 onUnmounted(() => {
@@ -520,6 +531,10 @@ function onPullEnd() {
 // ---------- PWA 安装提示 ----------
 const installEvt = ref(null)
 const showInstall = ref(false)
+// 是否已以 PWA 独立窗口运行（装到桌面后 display-mode: standalone）
+const isStandalone = typeof window !== 'undefined' && window.matchMedia
+  ? window.matchMedia('(display-mode: standalone)').matches
+  : false
 
 // 批量导入面板：组件本身按需加载（首屏少背十几 KB），
 // 加载失败给一条 toast，不要像以前那样卡在空白上。
@@ -552,9 +567,12 @@ function installPromptExpired() {
 function onBeforeInstall(e) {
   e.preventDefault()
   installEvt.value = e
+  // 常驻入口可能晚于事件触发：把「可安装」状态同步给设置页
+  exposeInstall()
+  // 本次会话点过「以后」就不再自动弹横幅；设置页常驻入口始终可用
   try {
-    if (localStorage.getItem('xy-install-dismissed')) return
-  } catch (err) { return }
+    if (sessionStorage.getItem('xy-install-session-dismissed')) return
+  } catch (err) { /* 隐私模式下忽略，按正常流程提示 */ }
   if (installPromptExpired()) return
   showInstall.value = true
 }
@@ -564,12 +582,29 @@ async function doInstall() {
   const { outcome } = await installEvt.value.userChoice
   installEvt.value = null
   showInstall.value = false
+  exposeInstall()
   notify(outcome === 'accepted' ? '已安装到桌面' : '已取消安装', false, null, { tone: outcome === 'accepted' ? 'success' : 'info' })
 }
 function dismissInstall() {
   showInstall.value = false
-  localStorage.setItem('xy-install-dismissed', '1')
+  // 「以后」= 本次会话不再提示，但不永久封死设置页入口：
+  // 设置页是用户主动找来的，应始终能安装。清掉事件并同步状态，避免入口显示「可安装」却调不动。
+  installEvt.value = null
+  // 会话内不再自动弹（刷新后首次访问仍可提示一次），但设置页常驻入口不受影响
+  try { sessionStorage.setItem('xy-install-session-dismissed', '1') } catch (e) { /* 隐私模式忽略 */ }
+  exposeInstall()
 }
+// 把安装能力暴露给设置页等深层组件（事件对象不可序列化，用全局桥接而非 props 链）
+function exposeInstall() {
+  if (typeof window === 'undefined') return
+  window.__xyInstall = {
+    available: !!installEvt.value && !isStandalone,
+    installed: isStandalone,
+    run: () => doInstall()
+  }
+  window.dispatchEvent(new Event('xy-install-ready'))
+}
+exposeInstall()
 
 // 任意遮罩层（录单弹窗 / 确认框）打开时锁住背景滚动，
 // 避免桌面端出现双滚动条、移动端背景滚动穿透
@@ -628,7 +663,24 @@ function onHash() {
   pendingScroll = scrollPos[v] || 0
 }
 // 反馈队列：连续操作不再互相覆盖，最多同时保留 3 条；带撤销动作的提示停留更久
+// 内容去重：同一动作常在组件内 emit 一次、父组件再提示一次（措辞略有差异）。
+// 归一化后 1.2 秒内相同的文本只保留一条，避免面板内联消息与 Toast 双发刷屏。
+const recentToasts = new Map()
+function normalizeToastText(text) {
+  return String(text || '')
+    .replace(/[\s，。、：:！!？?；;·—\-（）()【】\[\]「」]/g, '')
+    .replace(/已成功|成功|完成|已/g, '')
+    .slice(0, 40)
+}
 function notify(text, err = false, action = null, opts = {}) {
+  const norm = normalizeToastText(text)
+  const now = Date.now()
+  // 带撤销动作的提示不去重：连续删除两条同名记录时，两条撤销入口都必须保留
+  if (norm && !action) {
+    for (const [key, ts] of recentToasts) if (now - ts > 1200) recentToasts.delete(key)
+    if (recentToasts.has(norm)) return
+    recentToasts.set(norm, now)
+  }
   const id = ++toastSeq
   const ttl = action?.ttl || opts.ttl || (action ? 9000 : 3200)
   toasts.value.push({
@@ -636,7 +688,13 @@ function notify(text, err = false, action = null, opts = {}) {
     tone: opts.tone || (err ? 'error' : 'success'),
     icon: opts.icon || null
   })
-  if (toasts.value.length > 3) toasts.value.splice(0, toasts.value.length - 3)
+  // 队列溢出时优先淘汰「无撤销动作」的旧提示，避免把用户还没点完的撤销挤掉
+  while (toasts.value.length > 3) {
+    let idx = toasts.value.findIndex(t => !t.action)
+    if (idx < 0) idx = 0
+    const [removed] = toasts.value.splice(idx, 1)
+    clearTimeout(removed?._timer)
+  }
   setTimeout(() => removeToast(id), ttl)
 }
 function removeToast(id) {
@@ -728,7 +786,9 @@ function onShortcut(e) {
     e.preventDefault(); openAdd()
   }
 }
-function onUpdate() { notify('发现新版本，刷新页面即可更新', false, null, { tone: 'info' }) }
+// 静态资源 build 更新由 SW 静默处理，不再弹「刷新页面」提示：
+// 与每日版本检查的「发现新版本」重复，且两条提示的行动指引互相矛盾。
+function onUpdate() { /* 静默 */ }
 function onBatchDone(n) {
   // 不在这里关闭面板：用户还要看「成功 N 条 / 失败原因」的汇总，
   // 由面板上的「完成」按钮负责关闭。
@@ -966,7 +1026,7 @@ function goSettingsFromModal() {
         </span>
         <div class="install-text"><b>安装到桌面</b><small>像 App 一样打开，离线也能用</small></div>
         <button class="btn btn-sm btn-primary" @click="doInstall">安装</button>
-        <button class="btn btn-sm btn-quiet" @click="dismissInstall">以后</button>
+        <button class="btn btn-sm btn-quiet" @click="dismissInstall">本次不提示</button>
       </div>
     </Transition>
 

@@ -310,24 +310,24 @@ func handleGroups(w http.ResponseWriter, r *http.Request) {
 		defer tx.Rollback()
 		id, err := createGroupTx(tx, shopID(r), in.Title, in.Note, ts)
 		if err != nil {
-			writeError(w, 500, "创建失败: "+err.Error())
+			writeServerError(w, "创建", err)
 			return
 		}
 		// 外部成交只写 group_externals，不产生明细记录
 		if err := saveGroupExternalsTx(tx, id, shopID(r), in.Externals, "sell"); err != nil {
-			writeError(w, 500, "保存外部卖出失败: "+err.Error())
+			writeServerError(w, "保存外部卖出", err)
 			return
 		}
 		if err := saveGroupExternalsTx(tx, id, shopID(r), in.ExtBuys, "buy"); err != nil {
-			writeError(w, 500, "保存外部买入失败: "+err.Error())
+			writeServerError(w, "保存外部买入", err)
 			return
 		}
 		if err := setGroupItemsTx(tx, id, ids, shopID(r)); err != nil {
-			writeError(w, 500, "关联记录失败: "+err.Error())
+			writeServerError(w, "关联记录", err)
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			writeError(w, 500, "提交失败: "+err.Error())
+			writeServerError(w, "提交", err)
 			return
 		}
 		mergeAfterMutation(shopID(r))
@@ -703,24 +703,24 @@ func handleGroupByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := tx.Exec("UPDATE link_groups SET title=?, note=?, updated_at=? WHERE id=? AND shop_id=?",
 			in.Title, in.Note, versionStr(), id, shopID(r)); err != nil {
-			writeError(w, 500, "更新失败: "+err.Error())
+			writeServerError(w, "更新", err)
 			return
 		}
 		// 先同步外部成交（可能新增 / 修改 / 删除），再重建成员表
 		if err := saveGroupExternalsTx(tx, id, shopID(r), in.Externals, "sell"); err != nil {
-			writeError(w, 500, "保存外部卖出失败: "+err.Error())
+			writeServerError(w, "保存外部卖出", err)
 			return
 		}
 		if err := saveGroupExternalsTx(tx, id, shopID(r), in.ExtBuys, "buy"); err != nil {
-			writeError(w, 500, "保存外部买入失败: "+err.Error())
+			writeServerError(w, "保存外部买入", err)
 			return
 		}
 		if err := setGroupItemsTx(tx, id, ids, shopID(r)); err != nil {
-			writeError(w, 500, "关联记录失败: "+err.Error())
+			writeServerError(w, "关联记录", err)
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			writeError(w, 500, "提交失败: "+err.Error())
+			writeServerError(w, "提交", err)
 			return
 		}
 		setAudit(r, "修改联单", "group", id, "修改联单："+in.Title,
@@ -811,15 +811,15 @@ func handleGroupExternalsSave(w http.ResponseWriter, r *http.Request, id int64) 
 		return
 	}
 	if err := saveGroupExternalsTx(tx, id, shopID(r), in.Items, kind); err != nil {
-		writeError(w, 500, "保存失败: "+err.Error())
+		writeServerError(w, "保存", err)
 		return
 	}
 	if _, err := tx.Exec("UPDATE link_groups SET updated_at=? WHERE id=? AND shop_id=?", versionStr(), id, shopID(r)); err != nil {
-		writeError(w, 500, "保存失败: "+err.Error())
+		writeServerError(w, "保存", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		writeError(w, 500, "保存失败: "+err.Error())
+		writeServerError(w, "保存", err)
 		return
 	}
 	setAudit(r, "保存外部成交", "group", id, title+" · 外部"+map[bool]string{true: "买入", false: "卖出"}[kind == "buy"],
@@ -894,7 +894,7 @@ func handleGroupItemsAdd(w http.ResponseWriter, r *http.Request, id int64) {
 		}
 		res, err := db.Exec("INSERT OR IGNORE INTO group_items(group_id, item_id) VALUES(?,?)", id, iid)
 		if err != nil {
-			writeError(w, 500, "加入失败: "+err.Error())
+			writeServerError(w, "加入", err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
@@ -1270,7 +1270,7 @@ func handleLinkSale(w http.ResponseWriter, r *http.Request) {
 	}
 	gid, err := ensureSaleGroup(in.SaleID, in.PurchaseIDs, in.Title, shopID(r))
 	if err != nil {
-		writeError(w, 500, "关联失败: "+err.Error())
+		writeServerError(w, "关联", err)
 		return
 	}
 	mergeAfterMutation(shopID(r))
@@ -1294,7 +1294,7 @@ func handleAutoMerge(w http.ResponseWriter, r *http.Request) {
 	}
 	merged, err := autoMergeDuplicateGroups(shopID(r))
 	if err != nil {
-		writeError(w, 500, "合并失败: "+err.Error())
+		writeServerError(w, "合并", err)
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "merged_groups": merged})

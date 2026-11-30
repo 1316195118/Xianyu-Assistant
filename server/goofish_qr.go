@@ -371,7 +371,7 @@ func handleGoofishQRStart(w http.ResponseWriter, r *http.Request) {
 	shop := shopID(r)
 	code, err := gfQRStart(shop)
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeServerError(w, "操作", err)
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "code_content": code})

@@ -92,9 +92,9 @@
 
 .public-nav .public-back {
   padding-inline: 15px;
-  color: #4a3600;
-  background: linear-gradient(135deg, #ffd54d, #f5b400);
-  box-shadow: 0 4px 14px rgba(245, 180, 0, .2);
+  color: #fff;
+  background: linear-gradient(135deg, #8b7cff, #6d5bf5);
+  box-shadow: 0 4px 14px rgba(109, 91, 245, .25);
 }
 
 .public-main {
@@ -308,8 +308,9 @@
 
 .public-action.primary {
   border-color: transparent;
-  color: #4a3600;
-  background: linear-gradient(135deg, #ffd54d, #f5b400);
+  color: #fff;
+  background: linear-gradient(135deg, #7c6aff, #5340db);
+  box-shadow: 0 2px 10px rgba(109, 91, 245, .28);
 }
 
 .public-action:focus-visible {
@@ -388,4 +389,43 @@
   .public-nav .public-back { margin-left: auto; }
   .public-main { padding-top: 20px; }
   .legal-section p, .legal-section li { font-size: 13.5px; }
+}
+
+/* ========== 产品落地页 /about ========== */
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin-top: 22px;
+}
+.about-item {
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border, #e8e6f0);
+  background: var(--surface-2, #faf9ff);
+}
+.about-item h3 {
+  font-size: 16px;
+  margin: 0 0 8px;
+  color: var(--text, #1d1642);
+}
+.about-item p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--text-2, #55516e);
+}
+.about-cta {
+  text-align: center;
+  padding: 36px 24px;
+}
+.about-cta .public-action { margin-top: 14px; }
+@media (max-width: 720px) {
+  .about-grid { grid-template-columns: 1fr; }
 }

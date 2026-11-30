@@ -36,6 +36,11 @@ export const PAGE_META = {
     description: '登录自托管的鱼助手经营账本，查看闲鱼成交、成本分摊、寄卖往来和真实利润。',
     robots: 'noindex, nofollow'
   },
+  about: {
+    title: '鱼助手 · 自托管闲鱼售卖统计与真实利润计算',
+    description: '鱼助手是自托管的闲鱼经营账本：自动同步订单、分摊进货与联单成本、算清运费和服务费后的真实利润，数据只存你自己的服务器。',
+    robots: 'index, follow'
+  },
   privacy: {
     title: '隐私政策｜鱼助手闲鱼售卖统计',
     description: '了解鱼助手收集哪些经营数据、为何收集、如何保存和删除，以及闲鱼登录、OCR、备份与第三方服务的数据流向。',
@@ -75,6 +80,7 @@ function setCanonical(url) {
 
 export function publicPageForPath(pathname) {
   const path = `/${String(pathname || '/').replace(/^\/+|\/+$/g, '')}`
+  if (path === '/about') return 'about'
   if (path === '/privacy') return 'privacy'
   if (path === '/terms') return 'terms'
   if (path === '/') return ''

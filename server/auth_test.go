@@ -144,3 +144,27 @@ func TestReadonlyPasswordRequiresGlobalPassword(t *testing.T) {
 		t.Error("关闭管理密码后应清除只读密码")
 	}
 }
+
+// 全局密码已设、店铺自身无密码时，shop-login 不得成为绕过全局密码的后门。
+func TestShopLoginCannotBypassGlobalPassword(t *testing.T) {
+	h := newExtrasEnv(t)
+	gh, _ := hashPassword("globalpw", "")
+	setSetting("auth_hash", gh)
+	resetLoginLimiter()
+
+	// 默认店铺无密码；提交空密码应被拒绝
+	w := doExtrasReq(h, "POST", "/api/auth/shop-login", map[string]interface{}{
+		"shop_id": 1, "password": "",
+	})
+	if w.Code != 401 {
+		t.Fatalf("无密码店铺在全局密码下应拒绝空密码，实际 %d %s", w.Code, w.Body.String())
+	}
+	// 提交正确全局密码应放行
+	resetLoginLimiter()
+	w2 := doExtrasReq(h, "POST", "/api/auth/shop-login", map[string]interface{}{
+		"shop_id": 1, "password": "globalpw",
+	})
+	if w2.Code != 200 {
+		t.Fatalf("全局密码应可进入无密码店铺，实际 %d %s", w2.Code, w2.Body.String())
+	}
+}

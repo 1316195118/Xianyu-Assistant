@@ -379,11 +379,11 @@ func handleGroupMergeApply(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		if err := mergeGroupsTx(tx, target, ids, all, sid, title); err != nil {
-			writeError(w, 500, "合并失败: "+err.Error())
+			writeServerError(w, "合并", err)
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			writeError(w, 500, "提交失败: "+err.Error())
+			writeServerError(w, "提交", err)
 			return
 		}
 		refreshPurchaseIndex()
@@ -424,15 +424,15 @@ func handleGroupMergeApply(w http.ResponseWriter, r *http.Request) {
 		defer tx.Rollback()
 		gid, err := createGroupTx(tx, sid, title, "", ts)
 		if err != nil {
-			writeError(w, 500, "创建联单失败: "+err.Error())
+			writeServerError(w, "创建联单", err)
 			return
 		}
 		if err := setGroupItemsTx(tx, gid, ok, sid); err != nil {
-			writeError(w, 500, "关联记录失败: "+err.Error())
+			writeServerError(w, "关联记录", err)
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			writeError(w, 500, "提交失败: "+err.Error())
+			writeServerError(w, "提交", err)
 			return
 		}
 		refreshPurchaseIndex()

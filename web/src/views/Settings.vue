@@ -34,6 +34,49 @@ const props = defineProps({
 const emit = defineEmits(['notify', 'refresh', 'open-report'])
 const canManageGlobals = computed(() => globalSession.value)
 
+// 一键添加到桌面：App.vue 通过 window.__xyInstall 暴露 beforeinstallprompt 能力，
+// 避免把不可序列化的事件对象跨组件传递。
+const installState = ref({ available: false, installed: false })
+function syncInstallState() {
+  if (typeof window === 'undefined') return
+  installState.value = window.__xyInstall
+    ? { available: !!window.__xyInstall.available, installed: !!window.__xyInstall.installed }
+    : { available: false, installed: false }
+}
+function installApp() {
+  syncInstallState()
+  const api = typeof window !== 'undefined' ? window.__xyInstall : null
+  if (api?.installed) {
+    emit('notify', '已经在桌面独立窗口运行了', false, null, { tone: 'info' })
+    return
+  }
+  if (api?.available && typeof api.run === 'function') {
+    api.run()
+    return
+  }
+  // 浏览器未给出安装事件：按平台给出准确的手动路径（iOS 没有 beforeinstallprompt）
+  const ua = navigator.userAgent
+  const isIOS = /iPad|iPhone|iPod/.test(ua)
+  const isEdge = /Edg\//.test(ua)
+  let tip
+  if (isIOS) tip = '点击底部「分享」→「添加到主屏幕」即可'
+  else if (isEdge) tip = '点浏览器右上角「…」→ 应用 → 安装此站点'
+  else tip = '点浏览器右上角菜单 →「安装应用 / 添加到主屏幕」'
+  emit('notify', tip, false, null, { tone: 'info' })
+}
+let installTimer = 0
+// 安装事件可能晚于设置页挂载（首次访问时 beforeinstallprompt 稍后触发），
+// 用低频轮询 + 自定义事件双通道保持入口状态准确。
+onMounted(() => {
+  syncInstallState()
+  window.addEventListener('xy-install-ready', syncInstallState)
+  installTimer = setInterval(syncInstallState, 2000)
+})
+onUnmounted(() => {
+  window.removeEventListener('xy-install-ready', syncInstallState)
+  clearInterval(installTimer)
+})
+
 function openFocusedPanel() {
   if (props.focusPanel === 'goofish') {
     preloadPanel('goofish')
@@ -153,7 +196,6 @@ async function saveTarget() {
   try {
     await api.saveMonthlyTarget(month, targetValue.value)
     targetMsg.value = { ok: true, text: '已保存月度目标' }
-    emit('notify', '已保存月度目标')
     emit('refresh')
   } catch (e) { targetMsg.value = { ok: false, text: `保存失败：${e.message || '请重试'}` } }
   finally { targetSaving.value = false }
@@ -257,10 +299,8 @@ async function verifyBackupNow() {
         : `对账不一致：数据库 ${r.items_in_db} 条 / 备份 ${r.items_in_backup === null ? '无可用备份' : r.items_in_backup + ' 条'}`,
       ok: !!r.consistent
     }
-    emit('notify', backupMsg.value.text, !r.consistent)
   } catch (e) {
     backupMsg.value = { text: '对账失败：' + e.message, ok: false }
-    emit('notify', backupMsg.value.text, true)
   } finally { verifyBusy.value = false }
 }
 
@@ -343,7 +383,6 @@ async function savePassword() {
     pwdForm.old = ''; pwdForm.password = ''; pwdForm.password2 = ''
     await loadAuth()
     pwdMsg.value = { text: '访问密码已启用并保存，当前登录状态保持有效', ok: true }
-    emit('notify', '访问密码已启用')
   } catch (e) {
     pwdMsg.value = { text: '保存失败：' + e.message, ok: false }
   } finally { pwdBusy.value = false }
@@ -364,7 +403,6 @@ async function disablePassword() {
     await loadAuth()
     await load()   // 服务端会一并清掉只读密码，刷新徽标
     pwdMsg.value = { text: '访问密码已关闭，只读密码也已清除', ok: true }
-    emit('notify', '访问密码已关闭，只读密码也已一并清除', false, null, { tone: 'warn', ttl: 6000 })
   } catch (e) {
     pwdMsg.value = { text: '操作失败：' + e.message, ok: false }
   } finally { pwdBusy.value = false }
@@ -381,7 +419,6 @@ async function saveBackupConfig() {
     })
     await loadBackups()
     backupMsg.value = { text: '备份设置已保存', ok: true }
-    emit('notify', '备份设置已保存')
   } catch (e) {
     backupMsg.value = { text: '保存失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
@@ -392,7 +429,6 @@ async function runBackupNow() {
     const r = await api.runBackup()
     await loadBackups()
     backupMsg.value = { text: '备份完成：' + r.name, ok: true }
-    emit('notify', '备份完成')
   } catch (e) {
     backupMsg.value = { text: '备份失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
@@ -408,7 +444,6 @@ async function deleteBackup(name) {
   try {
     const res = await api.deleteBackup(name)
     await loadBackups()
-    backupMsg.value = { text: '备份已删除', ok: true }
     emit('notify', '备份已删除', false, undoAction(res.undo_token, {
       after: loadBackups,
       notify: (t) => emit('notify', t),
@@ -449,8 +484,8 @@ async function doExport(format) {
 function doExportExcel() {
   if (excelBusy.value) return
   excelBusy.value = true
-  doExport('xlsx').then((ok) => {
-    if (ok) emit('notify', 'Excel 已导出')
+  doExport('xlsx').then(() => {
+    // 结果已在 dataMsg 内联展示，不再弹 Toast 双发
     setTimeout(() => { excelBusy.value = false }, 600)
   })
 }
@@ -478,7 +513,6 @@ async function submitImport(mode, parsed, format, shop) {
   if (activeId.value !== shop.id) throw new Error('店铺已切换，请重新选择导入文件')
   const r = await api.importData(mode, parsed)
   const text = r.message || `已导入 ${r.count ?? parsed.items.length} 条记录`
-  dataMsg.value = { text, ok: true }
   emit('notify', text, false, undoAction(r.undo_token, {
     label: '撤销导入',
     ttl: 15000,
@@ -860,6 +894,12 @@ async function test() {
         <div><b>关于</b><span>版本与版权信息</span></div>
       </div>
       <div class="card set-group-items">
+        <button class="set-row" @click="installApp">
+          <span class="set-row-ico install-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/><path d="M12 3v9m-3-3 3 3 3-3"/></svg></span>
+          <span class="set-row-main"><b>添加到桌面</b><small>{{ installState.installed ? '已在桌面独立窗口运行' : '一键安装，像 App 一样打开' }}</small></span>
+          <span v-if="installState.available" class="install-ready">可安装</span>
+          <svg class="set-row-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
         <button class="set-row" @mouseenter="preloadPanel('version')" @focus="preloadPanel('version')" @click="versionOpen = true">
           <span class="set-row-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
           <span class="set-row-main"><b>版本信息</b><small>当前版本与更新日志</small></span>

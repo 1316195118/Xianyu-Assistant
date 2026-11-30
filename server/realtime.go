@@ -352,8 +352,9 @@ func handlePresence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
+	// 按店铺隔离在线数，避免店铺会话借调试接口探测全局在线规模。
 	writeJSON(w, map[string]interface{}{
-		"online":   realtimeHub.online(),
+		"online":   realtimeHub.onlineInShop(shopID(r)),
 		"revision": realtimeHub.currentRev(),
 	})
 }

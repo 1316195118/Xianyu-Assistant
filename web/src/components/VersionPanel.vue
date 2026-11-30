@@ -280,11 +280,11 @@ async function checkUpdate() {
       finishCheckProgress(false, '检查完成，但网络或发布信息需要处理')
       notify('检查更新失败：' + r.error, true, { ttl: 7000 })
     } else if (r.has_update) {
+      // 面板内已显示「有新版本 vX」与「立即更新」按钮，不再弹重复 toast
       finishCheckProgress(true, `检查完成：发现新版本 v${r.latest}`)
-      notify(`发现新版本 v${r.latest}，现在可以更新`, false, { tone: 'success', ttl: 6000 })
     } else {
+      // 同上：结果已在面板内展示，无需再弹 toast
       finishCheckProgress(true, '检查完成：当前已经是最新版本')
-      notify('检查完成：当前已经是最新版本', false, { tone: 'info' })
     }
   } catch (e) {
     updErr.value = e.message || '检查更新失败'

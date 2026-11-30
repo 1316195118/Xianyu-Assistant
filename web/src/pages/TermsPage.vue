@@ -25,9 +25,12 @@ const origin = location.origin
         <a href="#content">数据与内容</a>
         <a href="#acceptable-use">合理使用</a>
         <a href="#ip">知识产权</a>
+        <a href="#third-parties">第三方服务</a>
         <a href="#availability">可用性与备份</a>
+        <a href="#termination">终止使用</a>
         <a href="#disclaimer">免责声明</a>
         <a href="#disputes">争议处理</a>
+        <a href="#changes">条款变更</a>
       </nav>
 
       <section class="legal-section" id="acceptance">

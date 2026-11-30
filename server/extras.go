@@ -1305,6 +1305,12 @@ func allowLogin(ip string) bool {
 	defer loginLimiter.Unlock()
 	now := time.Now()
 	cutoff := now.Add(-time.Minute)
+	// 顺手清理过期 IP 键：攻击者用大量源 IP 登录时，map 不会无界增长。
+	for key, times := range loginLimiter.hits {
+		if len(times) == 0 || times[len(times)-1].Before(cutoff) {
+			delete(loginLimiter.hits, key)
+		}
+	}
 	arr := loginLimiter.hits[ip]
 	i := 0
 	for i < len(arr) && arr[i].Before(cutoff) {

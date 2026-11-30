@@ -30,8 +30,11 @@ const origin = location.origin
         <a href="#data">收集的数据</a>
         <a href="#purposes">使用目的</a>
         <a href="#third-party">第三方服务</a>
+        <a href="#cookies">Cookie 与本地存储</a>
+        <a href="#security">安全防护</a>
         <a href="#storage">保存与删除</a>
         <a href="#rights">你的权利</a>
+        <a href="#children">未成年人</a>
         <a href="#contact">联系与更新</a>
       </nav>
 

@@ -838,3 +838,26 @@ html[data-theme="dark"] .tip {
   /* 商品名等长文本字段：输入框获得更多横向空间 */
   .modal .field input[type="text"] { min-width: 0; }
 }
+
+/* ============================================================
+   v5.7 PWA「添加到桌面」常驻入口样式（全局，手机端同样可见）
+   入口本身在设置页「关于」组；这里只做视觉层，不改任何布局尺寸。
+   ============================================================ */
+.set-row-ico.install-ico {
+  color: var(--brand);
+}
+.install-ready {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--brand) 36%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+html[data-theme="dark"] .install-ready {
+  border-color: color-mix(in srgb, var(--brand) 32%, transparent);
+  color: var(--brand-ink);
+}

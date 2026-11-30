@@ -8,6 +8,7 @@ import { initInteractions } from './interactions'
 import { applyPageMeta, publicPageForPath } from './seo'
 
 const publicLoaders = {
+  about: () => import('./pages/AboutPage.vue'),
   privacy: () => import('./pages/PrivacyPage.vue'),
   terms: () => import('./pages/TermsPage.vue'),
   notFound: () => import('./pages/NotFoundPage.vue')
@@ -45,27 +46,16 @@ window.addEventListener('vite:preloadError', (e) => {
   location.reload()
 })
 
-// Service Worker：离线兜底 + 新版本提示（失败静默降级）
+// Service Worker：离线兜底 + 静态资源更新检测（失败静默降级）
+// 注意：SW 检测的是前端 build 变化，与 Release 版本更新是同一件事。
+// 更新提示统一由「每日后台检查」负责（带「查看更新」按钮），这里只做检测、不弹 toast，
+// 避免同一版本被「刷新页面」+「前往设置」重复打扰。
 if ('serviceWorker' in navigator) {
-  const notifyBuild = (build) => {
-    if (!build || build === 'new') return
-    try {
-      const KEY = 'xy-sw-update-notified-build'
-      if (localStorage.getItem(KEY) === build) return
-      localStorage.setItem(KEY, build)
-    } catch (e) {
-      const KEY = 'xy-sw-update-notified-build'
-      if (sessionStorage.getItem(KEY) === build) return
-      sessionStorage.setItem(KEY, build)
-    }
-    window.dispatchEvent(new CustomEvent('xy-update', { detail: { build } }))
-  }
-
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then((reg) => {
       navigator.serviceWorker.addEventListener('message', (e) => {
         if (e.data && e.data.type === 'UPDATE_AVAILABLE') {
-          notifyBuild(String(e.data.build || ''))
+          // 静默：SW 已自行更新缓存；用户提示交给每日检查与设置页版本面板
         }
       })
       setTimeout(() => {

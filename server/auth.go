@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,7 +26,11 @@ func secretKey() []byte {
 	s := getSetting("auth_secret")
 	if s == "" {
 		b := make([]byte, 32)
-		rand.Read(b)
+		if _, err := rand.Read(b); err != nil {
+			// 随机数失败时绝不能生成全零密钥：退出让进程管理器重启，
+			// 比签发可被预测的会话 token 安全得多。
+			log.Fatalf("生成会话签名密钥失败: %v", err)
+		}
 		s = hex.EncodeToString(b)
 		setSetting("auth_secret", s)
 	}
@@ -497,6 +502,16 @@ func handleShopLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 404, "店铺不存在")
 		return
+	}
+	// 安全：本接口公开可达（不走 authWrap）。若系统设置了全局密码，而目标店铺
+	// 自身无密码，则不能让它成为绕过全局密码的后门——此时要求提交全局密码，
+	// 或携带已签发的全局管理员会话。有独立密码的店铺仍用店密码登录，不受影响。
+	if hash == "" && authEnabled() && !isGlobalAdmin(r) {
+		globalHash := getSetting("auth_hash")
+		if globalHash != "" && !verifyPassword(in.Password, globalHash, "") {
+			writeError(w, 401, "需要全局密码后才能进入此店铺")
+			return
+		}
 	}
 	if hash != "" && !verifyPassword(in.Password, hash, "") {
 		writeError(w, 401, "密码错误")

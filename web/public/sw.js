@@ -9,7 +9,7 @@
  *       本文件需由 tools/sync_webroot.py 把 web/public/ 合并进 webroot 后才会被分发，
  *       且页面里需要注册 navigator.serviceWorker.register('/sw.js')（web/src 不在本次改动范围）。
  */
-const CACHE = 'xianyu-stat-v2';
+const CACHE = 'xianyu-stat-v3';
 const BUILD_CACHE = 'xianyu-stat-build';
 const SHARE_CACHE = 'xianyu-share-v1';
 const SHARE_KEY = '/__xy-shared-image__';
@@ -115,7 +115,8 @@ self.addEventListener('fetch', (event) => {
   // 接口与 SSE 保持直连，避免 Service Worker 在每次查询前多加一层调度。
   if (url.pathname.indexOf('/api/') === 0) return;
   // 文件名带内容哈希，内容永远不变。重复访问直接读缓存，不再先等网络。
-  if (url.pathname.indexOf('/assets/') === 0) {
+  // 品牌图标 / OG 图 / favicon / manifest 也是稳定静态资源，纳入同一策略。
+  if (url.pathname.indexOf('/assets/') === 0 || isStableAsset(url.pathname)) {
     event.respondWith(cacheFirstAsset(req, url));
     return;
   }
@@ -144,9 +145,15 @@ async function handleShareTarget(req) {
   return Response.redirect(new URL('/?share=1#overview', self.location.origin).href, 303);
 }
 
+// 稳定的品牌静态资源：内容只在发版时变化，可安全 cache-first。
+function isStableAsset(pathname) {
+  return /^\/(icon-192|icon-512|apple-touch-icon|og-image)\.png$/.test(pathname) ||
+    /^\/(favicon\.(ico|svg)|site\.webmanifest|theme-boot\.js)$/.test(pathname);
+}
+
 // 仅对静态壳/资源做运行时回写，保持离线副本新鲜；/api/* 不写入缓存。
 function shouldCache(url) {
-  return url.pathname === '/' || url.pathname.indexOf('/assets/') === 0;
+  return url.pathname === '/' || url.pathname.indexOf('/assets/') === 0 || isStableAsset(url.pathname);
 }
 
 async function networkFirst(req, url) {
