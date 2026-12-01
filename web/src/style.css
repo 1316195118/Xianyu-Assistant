@@ -3389,7 +3389,11 @@ html.theme-anim .select {
   --overlay-strong: rgba(0,0,0,.72);
 }
 /* 断点三档（1100 / 900 / 600）只负责切换栅格与留白，布局规则统一归位 */
-@media (max-width: 900px) and (pointer: coarse) { :root { --gutter: 16px; } }
+/* 手机 / 触屏小屏正文由 15.7px 收至 14.6px，桌面及大屏字号保持原样；
+   只缩字体，不缩 44px 触控区与卡片留白。 */
+@media (max-width: 900px) and (pointer: coarse) {
+  :root { --gutter: 16px; --fs-scale: 1.04; }
+}
 @media (max-width: 600px) { :root { --gutter: 12px; } }
 
 /* 主题切换时长统一：与 theme.js 的 THEME_ANIM_MS 对齐 */
