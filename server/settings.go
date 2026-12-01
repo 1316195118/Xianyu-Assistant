@@ -6,10 +6,112 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// ---------- 对外访问地址（分享链接用）----------
+
+// 生效顺序：设置页里填的 > SITE_ORIGIN 环境变量 > 按当前请求推断。
+// 之所以要能在界面上配：反代（Nginx/Caddy）终止 TLS 后回源是 http + 内网 IP，
+// 服务端自己看不出真实域名，只有用户知道；让用户填一次，就不用教他改 systemd。
+var (
+	siteOriginCache atomic.Value // string，空串表示未配置
+	siteOriginOnce  sync.Once
+)
+
+// normalizeSiteOrigin 只接受「协议 + 域名[:端口]」，拒绝路径、查询串和账号密码：
+// 分享链接是 origin + /s/<token>，带路径会让拼接结果错位。
+func normalizeSiteOrigin(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if len(raw) > 200 {
+		return "", fmt.Errorf("地址太长")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("地址格式不对")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("要以 http:// 或 https:// 开头")
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("不要带账号密码")
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", fmt.Errorf("只填域名，不要带路径")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("只填域名，不要带参数")
+	}
+	host := safeRequestHost(u.Host)
+	if host == "" {
+		return "", fmt.Errorf("域名或 IP 不合法")
+	}
+	return u.Scheme + "://" + host, nil
+}
+
+// siteOriginFromDB 读缓存，首次访问时从 settings 表加载。
+// db 可能还没初始化（单元测试里只测 HTML 渲染），此时按未配置处理。
+func siteOriginFromDB() string {
+	if db == nil {
+		return ""
+	}
+	siteOriginOnce.Do(func() {
+		v, err := normalizeSiteOrigin(getSetting("site_origin"))
+		if err != nil {
+			v = ""
+		}
+		siteOriginCache.Store(v)
+	})
+	if v, ok := siteOriginCache.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
+func refreshSiteOriginCache(v string) {
+	siteOriginCache.Store(v)
+}
+
+// effectiveSiteOrigin 给 requestOrigin 用：DB 优先，其次环境变量。
+func effectiveSiteOrigin() string {
+	if v := siteOriginFromDB(); v != "" {
+		return v
+	}
+	if v, err := normalizeSiteOrigin(os.Getenv("SITE_ORIGIN")); err == nil {
+		return v
+	}
+	return ""
+}
+
+func siteOriginEnv() string {
+	if v, err := normalizeSiteOrigin(os.Getenv("SITE_ORIGIN")); err == nil {
+		return v
+	}
+	return ""
+}
+
+func siteOriginSource() string {
+	if siteOriginFromDB() != "" {
+		return "db"
+	}
+	if siteOriginEnv() != "" {
+		return "env"
+	}
+	return "auto"
+}
+
+func resetSiteOriginCacheForTest() {
+	siteOriginCache = atomic.Value{}
+	siteOriginOnce = sync.Once{}
+}
 
 // ---------- 应用设置（识别 API 前端配置）----------
 
@@ -83,14 +185,17 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			source = "db"
 		}
 		writeJSON(w, map[string]interface{}{
-			"ocr_engine":   effectiveEngine(),
-			"ocr_api_base": base,
-			"ocr_model":    model,
-			"has_key":      key != "",
-			"masked_key":   maskKey(key),
-			"source":       source,
-			"env_fallback": os.Getenv("OCR_API_KEY") != "",
-			"has_readonly": getSetting("readonly_password_hash") != "",
+			"ocr_engine":         effectiveEngine(),
+			"ocr_api_base":       base,
+			"ocr_model":          model,
+			"has_key":            key != "",
+			"masked_key":         maskKey(key),
+			"source":             source,
+			"env_fallback":       os.Getenv("OCR_API_KEY") != "",
+			"has_readonly":       getSetting("readonly_password_hash") != "",
+			"site_origin":        siteOriginFromDB(),
+			"site_origin_env":    siteOriginEnv(),
+			"site_origin_source": siteOriginSource(),
 		})
 	case "PUT":
 		var in struct {
@@ -99,11 +204,24 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			OCRAPIKey             string  `json:"ocr_api_key"`
 			OCRModel              *string `json:"ocr_model"`
 			ClearKey              bool    `json:"clear_key"`
+			SiteOrigin            *string `json:"site_origin"`
 			ReadOnlyPassword      string  `json:"readonly_password"`
 			ClearReadOnlyPassword bool    `json:"clear_readonly_password"`
 		}
 		if !decodeJSONBody(w, r, &in, maxSettingsJSONBody) {
 			return
+		}
+		if in.SiteOrigin != nil {
+			v, err := normalizeSiteOrigin(*in.SiteOrigin)
+			if err != nil {
+				writeError(w, 400, "对外访问地址不合法："+err.Error())
+				return
+			}
+			if err := setSetting("site_origin", v); err != nil {
+				writeError(w, 500, "保存失败")
+				return
+			}
+			refreshSiteOriginCache(v)
 		}
 		if in.OCREngine == "local" || in.OCREngine == "vision" {
 			if err := setSetting("ocr_engine", in.OCREngine); err != nil {

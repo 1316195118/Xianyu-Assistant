@@ -7,6 +7,8 @@ import { activeShop } from '../shopStore'
 import ImageViewer from './ImageViewer.vue'
 import HelpTip from './HelpTip.vue'
 import { maskCloser } from '../maskClose'
+import { confirm } from '../confirm'
+import { readDraft, writeDraft, fetchDraft, cacheDraft, clearDraft } from '../clientState'
 // 遮罩点击守卫：在输入框里拖选文字划出弹窗松手时，不会误关弹窗
 const mask = maskCloser(() => emit('close'))
 
@@ -20,6 +22,13 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved', 'open-settings'])
 
 const isEdit = computed(() => !!props.record)
+
+// 未提交草稿：本地缓存 + 服务端副本（data/ 里的 client_state 表）。
+// 两个副本按「谁更新」合并，谁也不当唯一真相：
+//   本地更新 → 推给服务端；服务端更新 → 回填本地（前提是用户还没开始改）。
+const draftSavedAt = ref(0)   // 当前草稿的保存时间，0 = 没有草稿
+const draftHint = ref('')     // 「3 分钟前」这类人话提示
+let appliedSnapshot = ''      // 表单被程序回填后的快照，用来判断用户是否已经动过
 
 // 只读查看：一开始不可编辑，点「编辑」才切成可改。
 // 这样从联单里点订单进来不会手一滑就改坏数据。
@@ -59,7 +68,6 @@ const sellTimeLocal = computed({
 
 const shopName = computed(() => activeShop.value?.name || '我的闲鱼')
 const shopColor = computed(() => activeShop.value?.color || '#f5b400')
-const DRAFT_KEY = 'xy_record_draft'
 
 // 编辑模式：按记录类型决定显示哪一侧字段——买单/独立单显示买进信息，卖单/独立单显示卖出信息。
 // 避免“编辑买单时出现卖单内容、编辑卖单时出现买单内容”。新增模式仍由 entrySide 控制。
@@ -324,14 +332,65 @@ onMounted(() => {
   }
 })
 
-// 新增模式下草稿自动存到本机，误关弹窗不会丢已填内容
+// 新增模式下草稿自动保存：本地缓存同步写（关窗、断网都不丢），
+// 服务端副本去抖 800ms 写，于是清缓存/换设备也能取回已填内容。
 const feedbackMsg = ref('')
 const attachmentName = ref('')
 const viewerSrc = ref('')   // 全屏查看附件
 watch(form, () => {
   if (isEdit.value) return
-  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(form)) } catch (e) {}
+  writeDraft(form)
 }, { deep: true })
+
+function refreshDraftHint() {
+  const at = draftSavedAt.value
+  if (!at) { draftHint.value = ''; return }
+  const mins = Math.max(0, Math.round((Date.now() - at) / 60000))
+  draftHint.value = mins < 1 ? '刚刚' : mins < 60 ? `${mins} 分钟前` : mins < 1440 ? `${Math.round(mins / 60)} 小时前` : `${Math.round(mins / 1440)} 天前`
+}
+
+// 和服务端副本对账：服务端更新就回填，本地更新就补传。
+// 关键在于「用户是否已经动过表单」——服务端响应可能慢于手指，
+// 这时候把远程草稿盖上去就是删掉用户刚敲的字。
+async function reconcileDraft() {
+  if (isEdit.value || props.prefill) return
+  const remote = await fetchDraft()
+  if (!remote) {
+    // 服务端没有这份草稿（旧版本升上来的本地草稿）：补传一次，让它也有落盘副本
+    if (draftSavedAt.value) writeDraft(form)
+    refreshDraftHint()
+    return
+  }
+  const localAt = draftSavedAt.value
+  if (remote.savedAt > localAt) {
+    if (JSON.stringify(form) !== appliedSnapshot) { refreshDraftHint(); return }
+    Object.assign(form, remote.form)
+    cacheDraft(remote.form, remote.savedAt)
+    draftSavedAt.value = remote.savedAt
+    nextTick(() => { appliedSnapshot = JSON.stringify(form) })
+  } else if (localAt > remote.savedAt) {
+    writeDraft(form)
+  }
+  refreshDraftHint()
+}
+
+// 清空草稿：本地和服务端一起清，否则下次打开又冒出来。
+// 这是「一点就没了」的操作，必须确认一次——它本身就是为了防丢数据而存在的。
+async function discardDraft() {
+  const ok = await confirm({
+    title: '清空录单草稿',
+    message: '本机缓存和服务器上的草稿都会删除，已填内容无法恢复。',
+    confirmText: '清空草稿',
+    danger: true
+  })
+  if (!ok) return
+  Object.assign(form, blank())
+  draftSavedAt.value = 0
+  draftHint.value = ''
+  appliedSnapshot = JSON.stringify(form)
+  errMsg.value = ''
+  clearDraft()
+}
 async function sendFeedback(correct) {
   try {
     await api.ocrFeedback({ record_id: props.record?.id || 0, correct, note: form.product })
@@ -407,10 +466,12 @@ watch(() => props.record, (r) => {
   attachmentName.value = r?.attachment || ''
   feedbackMsg.value = ''
   if (!r) {
-    try {
-      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null')
-      if (d && typeof d === 'object') Object.assign(form, d)
-    } catch (e) {}
+    // 先用本地缓存立刻回填（不等网络），随后再和服务端副本对一次账
+    const d = readDraft()
+    if (d) {
+      Object.assign(form, d.form)
+      draftSavedAt.value = d.savedAt
+    }
     // 新记录：先按金额给出默认标签（无运费=包邮 / 买家承担）
     form.buy_ship_tag = form.buy_ship_tag || autoBuyTag(form.buy_shipping)
     form.sell_ship_tag = form.sell_ship_tag || autoSellTag(form.sell_shipping)
@@ -424,6 +485,13 @@ watch(() => props.record, (r) => {
     }
   }
   hydrating = false
+  if (!r) {
+    nextTick(() => {
+      appliedSnapshot = JSON.stringify(form)
+      refreshDraftHint()
+      reconcileDraft()
+    })
+  }
 }, { immediate: true })
 
 function onFile(e) {
@@ -838,7 +906,10 @@ async function save() {
         })
       } catch { incomplete.push('联单关联') }
     }
-    try { localStorage.removeItem(DRAFT_KEY) } catch (e) {}
+    // 保存成功：草稿的本地缓存和服务端副本一起清掉，避免下次打开又回填旧内容
+    clearDraft()
+    draftSavedAt.value = 0
+    draftHint.value = ''
     justSaved.value = true
     const info = { merged: false, product: form.product, id: saleId, editing: isEdit.value, autoGroup: !!autoGroupId, incomplete }
     setTimeout(() => emit('saved', info), 420)
@@ -914,7 +985,7 @@ function onHeadEnd() {
 </script>
 
 <template>
-  <div ref="maskEl" class="modal-mask" tabindex="-1" @pointerdown="mask.onPointerDown" @click="mask.onClick" @keydown="onModalKey">
+  <div ref="maskEl" class="modal-mask" :class="{ 'is-over-sheet': viewOnly }" tabindex="-1" @pointerdown="mask.onPointerDown" @click="mask.onClick" @keydown="onModalKey">
     <div ref="panelEl" class="modal modal-wide" :class="{ 'is-readonly': readonly, 'shake': shaking, 'has-err': !!errMsg }">
       <div class="modal-head" @touchstart.passive="onHeadDown" @touchmove="onHeadMove" @touchend="onHeadEnd">
         <h3>
@@ -927,16 +998,21 @@ function onHeadEnd() {
       </div>
 
       <div ref="bodyEl" class="modal-body">
+        <!-- 草稿恢复提示：录单草稿在本地和服务端各存一份，这里说明来源并给出清空入口 -->
+        <div v-if="!isEdit && draftHint" class="tip draft-tip">
+          <span>草稿已找回（{{ draftHint }}自动保存）· 本地与服务器各一份</span>
+          <button type="button" class="link" @click="discardDraft">清空草稿</button>
+        </div>
         <!-- 上传识别区：仅新增模式 -->
         <template v-if="!isEdit">
           <div class="engine-bar">
             <span class="badge" :class="engine === 'local' ? 'badge-ok' : 'badge-buy'">
               <span class="dot"></span>当前引擎：{{ engineName }}
             </span>
-            <span class="muted" style="font-size:12px">
+            <span class="muted" style="font-size: calc(12px * var(--fs-scale))">
               {{ engine === 'local' ? '离线运行，无需 API Key，图片不上传' : '调用你配置的视觉大模型，识别更准' }}
             </span>
-            <button type="button" class="link" style="margin-left:auto;font-size:12px" @click="$emit('open-settings')">去设置切换</button>
+            <button type="button" class="link" style="margin-left:auto;font-size: calc(12px * var(--fs-scale))" @click="$emit('open-settings')">去设置切换</button>
           </div>
 
           <!-- 识别诊断条：构建版本 + 各关键字段是否真的填进表单，便于核对加载的是不是最新版 -->
@@ -1033,7 +1109,7 @@ function onHeadEnd() {
               </div>
               <span class="badge badge-ok" v-if="selectedPurchases.length"><span class="dot"></span>已选 {{ selectedPurchases.length }} 个</span>
             </div>
-            <div class="muted" style="font-size:11.5px;margin:-4px 0 8px">已完结联单里的买单不可选，如需补充请先在「联动单」页重新开启该联单</div>
+            <div class="muted" style="font-size: calc(11.5px * var(--fs-scale));margin:-4px 0 8px">已完结联单里的买单不可选，如需补充请先在「联动单」页重新开启该联单</div>
             <!-- 拉取失败必须说出来：空列表看起来就是「没有可选的买单」，
                  用户会转而去改数据，而真实原因只是接口没回来 -->
             <div v-if="linkboxError" class="tip err linkbox-err" role="alert">
@@ -1054,13 +1130,13 @@ function onHeadEnd() {
                        :aria-label="`关联买进单 ${p.product || '未命名商品'}`" />
                 <div class="linkbox-main">
                   <div class="linkbox-title">{{ p.product || '未命名商品' }}</div>
-                  <div class="muted" style="font-size:11px">{{ p.buy_order_no || '—' }} · {{ p.buy_time || '—' }}</div>
+                  <div class="muted" style="font-size: calc(11px * var(--fs-scale))">{{ p.buy_order_no || '—' }} · {{ p.buy_time || '—' }}</div>
                 </div>
                 <span v-if="selectedPurchases.includes(p.id)" class="linkbox-check" aria-hidden="true"><svg class="ck-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path :d="CK" /></svg></span>
                 <b class="num">{{ fmtMoneyPlain(p.buy_price) }}</b>
               </label>
-              <div v-if="!purchaseCandidates.length && !purchaseLoading && !linkboxError" class="muted" style="padding:12px;font-size:12px">没有匹配的买进单</div>
-              <div v-else-if="purchaseLoading" class="muted" style="padding:12px;font-size:12px">正在加载买进单…</div>
+              <div v-if="!purchaseCandidates.length && !purchaseLoading && !linkboxError" class="muted" style="padding:12px;font-size: calc(12px * var(--fs-scale))">没有匹配的买进单</div>
+              <div v-else-if="purchaseLoading" class="muted" style="padding:12px;font-size: calc(12px * var(--fs-scale))">正在加载买进单…</div>
             </div>
             <div v-if="selectedPurchases.length && !purchasePickerOpen" class="linkbox-chips">
               <button v-for="id in selectedPurchases" :key="id" type="button" class="linkbox-chip"
@@ -1075,7 +1151,7 @@ function onHeadEnd() {
           <div v-if="entrySide === 'sell' && !isEdit" class="match-box">
             <div v-if="matchedParent" class="match-linked">
               <span class="badge badge-ok"><span class="dot"></span>已关联买进单：「{{ matchedParent.product }}」</span>
-              <span class="muted" style="font-size:12px">卖家 {{ matchedParent.buy_counterparty || '—' }} · 买进价 {{ fmtMoneyPlain(matchedParent.buy_price) }} · 已挂 {{ matchedParent.child_count || 0 }} 笔</span>
+              <span class="muted" style="font-size: calc(12px * var(--fs-scale))">卖家 {{ matchedParent.buy_counterparty || '—' }} · 买进价 {{ fmtMoneyPlain(matchedParent.buy_price) }} · 已挂 {{ matchedParent.child_count || 0 }} 笔</span>
               <button class="link link-mini" @click="clearMatch(); mergedHint=''">取消关联</button>
             </div>
             <div v-if="showMatchPicker" class="match-picker">

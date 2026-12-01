@@ -43,10 +43,10 @@
   display: grid;
   place-items: center;
   border-radius: 12px;
-  color: #493400;
+  color: #fff;
   font-weight: 800;
-  background: linear-gradient(135deg, #ffd64b, #f2a900);
-  box-shadow: 0 8px 22px rgba(242, 169, 0, .25), inset 0 1px 0 rgba(255,255,255,.65);
+  background: linear-gradient(135deg, #8f7dff, #6d5bf5);
+  box-shadow: 0 8px 22px rgba(var(--brand-rgb), .28), inset 0 1px 0 rgba(255,255,255,.65);
 }
 
 .public-brand > span:last-child {
@@ -54,8 +54,8 @@
   line-height: 1.2;
 }
 
-.public-brand b { font-size: 16px; }
-.public-brand small { margin-top: 2px; color: var(--text-3); font-size: 11px; }
+.public-brand b { font-size: calc(16px * var(--fs-scale)); }
+.public-brand small { margin-top: 2px; color: var(--text-3); font-size: calc(11px * var(--fs-scale)); }
 
 .public-nav {
   display: flex;
@@ -72,7 +72,7 @@
   border-radius: 10px;
   color: var(--text-2);
   text-decoration: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--fs-scale));
   font-weight: 650;
   transition: color .16s ease, background .16s ease, transform .16s ease;
 }
@@ -113,7 +113,7 @@
 .public-eyebrow {
   margin: 0 0 12px;
   color: var(--brand-ink);
-  font-size: 12px;
+  font-size: calc(12px * var(--fs-scale));
   font-weight: 800;
   letter-spacing: .08em;
 }
@@ -140,7 +140,7 @@
   gap: 8px 18px;
   margin-top: 17px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: calc(12px * var(--fs-scale));
 }
 
 .public-trust {
@@ -161,12 +161,12 @@
 .public-trust b {
   display: block;
   margin-bottom: 5px;
-  font-size: 14px;
+  font-size: calc(14px * var(--fs-scale));
 }
 
 .public-trust span {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--fs-scale));
   line-height: 1.65;
 }
 
@@ -196,7 +196,7 @@
   border-radius: 999px;
   color: var(--text-2);
   text-decoration: none;
-  font-size: 12px;
+  font-size: calc(12px * var(--fs-scale));
   font-weight: 650;
   background: var(--surface-2);
 }
@@ -213,19 +213,19 @@
 
 .legal-section h2 {
   margin: 0 0 11px;
-  font-size: 18px;
+  font-size: calc(18px * var(--fs-scale));
   line-height: 1.35;
 }
 
 .legal-section h3 {
   margin: 19px 0 7px;
-  font-size: 14px;
+  font-size: calc(14px * var(--fs-scale));
 }
 
 .legal-section p,
 .legal-section li {
   color: var(--text-2);
-  font-size: 14px;
+  font-size: calc(14px * var(--fs-scale));
   line-height: 1.82;
 }
 
@@ -240,7 +240,7 @@
   border-radius: 12px;
   background: var(--brand-soft);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: calc(13px * var(--fs-scale));
   line-height: 1.7;
 }
 
@@ -263,7 +263,7 @@
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--fs-scale));
   line-height: 1.65;
 }
 
@@ -294,7 +294,7 @@
   border-radius: 11px;
   color: var(--text);
   text-decoration: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--fs-scale));
   font-weight: 700;
   background: var(--surface);
   transition: transform .16s ease, box-shadow .2s ease, border-color .16s ease;
@@ -328,7 +328,7 @@
   gap: 14px;
   border-top: 1px solid var(--border);
   color: var(--text-3);
-  font-size: 12px;
+  font-size: calc(12px * var(--fs-scale));
   position: relative;
   z-index: 1;
 }
@@ -340,7 +340,7 @@
 
 :root[data-theme="dark"] .public-page {
   background:
-    radial-gradient(900px 520px at 8% -8%, rgba(242, 199, 68, .11), transparent 68%),
+    radial-gradient(900px 520px at 8% -8%, rgba(var(--brand-rgb), .11), transparent 68%),
     radial-gradient(760px 500px at 100% 12%, rgba(78, 122, 232, .12), transparent 68%),
     var(--bg);
 }
@@ -366,7 +366,7 @@
   }
   .public-brand small { display: none; }
   .public-nav { gap: 0; }
-  .public-nav a { padding-inline: 9px; font-size: 12px; }
+  .public-nav a { padding-inline: 9px; font-size: calc(12px * var(--fs-scale)); }
   .public-nav .public-back { padding-inline: 11px; }
   .public-main {
     width: min(100% - 24px, 980px);
@@ -388,7 +388,7 @@
   .public-nav { width: 100%; justify-content: flex-end; }
   .public-nav .public-back { margin-left: auto; }
   .public-main { padding-top: 20px; }
-  .legal-section p, .legal-section li { font-size: 13.5px; }
+  .legal-section p, .legal-section li { font-size: calc(13.5px * var(--fs-scale)); }
 }
 
 /* ========== 产品落地页 /about ========== */
@@ -411,13 +411,13 @@
   background: var(--surface-2, #faf9ff);
 }
 .about-item h3 {
-  font-size: 16px;
+  font-size: calc(16px * var(--fs-scale));
   margin: 0 0 8px;
   color: var(--text, #1d1642);
 }
 .about-item p {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--fs-scale));
   line-height: 1.75;
   color: var(--text-2, #55516e);
 }

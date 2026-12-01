@@ -19,27 +19,13 @@
    ============================================================ */
 
 /* ============================================================
-   0. 全局调色板换轨（所有宽度生效：手机端风格跟随、布局不动）
+   0. 主色统一
+   品牌色只由 style.css 的 :root 定义一处（--brand / --brand-deep /
+   --brand-soft / --brand-ink / --brand-on / --brand-rgb）。
+   这里曾经也定义过一份，两处并存时谁后加载谁生效，改一次颜色要改两个
+   文件、还容易只改一半（按钮紫、导航黄就是这么来的）。现已删除，
+   本文件只负责桌面端的布局与少量装饰渐变。
    ============================================================ */
-:root {
-  --brand: #6d5bf5;
-  --brand-deep: #5340db;
-  --brand-soft: #eceafe;
-  --brand-ink: #35298c;
-  --chart-sales: #7c6aff;
-  --focus-border: #7c6aff;
-  --focus-ring: rgba(124, 106, 255, .18);
-}
-/* :root[data-theme] 与 style.css 图表变量块同特异性，靠加载顺序胜出 */
-:root[data-theme="dark"] {
-  --brand: #8b7cff;
-  --brand-deep: #6d5bf5;
-  --brand-soft: #2b2858;
-  --brand-ink: #c9c2ff;
-  --chart-sales: #9d8fff;
-  --focus-border: #8b7cff;
-  --focus-ring: rgba(139, 124, 255, .22);
-}
 
 /* 主按钮 / 焦点环 / 品牌标志：跟随新主色（全局，含手机端） */
 .btn-primary,
@@ -60,16 +46,16 @@ html[data-theme="dark"] .btn-primary {
 }
 .brand-mark,
 html[data-theme="dark"] .brand-mark {
-  background: linear-gradient(135deg, #8b7cff, #5340db);
+  background: linear-gradient(135deg, #8f7dff, #6d5bf5);
   color: #fff;
-  box-shadow: 0 2px 12px rgba(109, 91, 245, .42),
+  box-shadow: 0 2px 12px rgba(var(--brand-rgb), .42),
               inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 /* 登录页标志 */
 .login-mark {
-  background: linear-gradient(135deg, #8b7cff, #5340db);
+  background: linear-gradient(135deg, #8f7dff, #6d5bf5);
   color: #fff;
-  box-shadow: 0 4px 14px rgba(109, 91, 245, .35);
+  box-shadow: 0 4px 14px rgba(var(--brand-rgb), .35);
 }
 /* OCR 识别进度条 */
 .ocr-progress-bar { background: linear-gradient(90deg, #8b7cff, #5340db); }
@@ -253,7 +239,7 @@ html[data-theme="dark"] .hero-card {
     font-weight: 800;
     letter-spacing: -.025em;
   }
-  .topbar-titles p { font-size: 12.5px; color: var(--text-3); }
+  .topbar-titles p { font-size: calc(12.5px * var(--fs-scale)); color: var(--text-3); }
 
   /* ============================================================
      4. 卡片语言：18px 圆角、紫调柔影、悬停抬升
@@ -289,7 +275,7 @@ html[data-theme="dark"] .hero-card {
     background: linear-gradient(180deg, #8b7cff, #22b8cf);
   }
   .panel { padding: 18px 22px; }
-  .panel-head h3 { font-size: 15.5px; }
+  .panel-head h3 { font-size: calc(15.5px * var(--fs-scale)); }
 
   /* ============================================================
      5. 概览 Hero：星云横幅（深紫夜空 + 青/品红极光 + 网格纹理）
@@ -355,7 +341,7 @@ html[data-theme="dark"] .hero-card {
      6. KPI：数值更醒目，高亮卡紫调
      ============================================================ */
   .kpi-card { padding: 18px 20px 15px; }
-  .kpi-label { font-size: 12.5px; color: var(--text-3); letter-spacing: .015em; }
+  .kpi-label { font-size: calc(12.5px * var(--fs-scale)); color: var(--text-3); letter-spacing: .015em; }
   .kpi-value { font-size: clamp(22px, 1.4vw, 27px); letter-spacing: -.02em; }
   .ov-page .kpi-hl,
   html[data-theme="dark"] .ov-page .kpi-hl {
@@ -466,7 +452,7 @@ html[data-theme="dark"] .hero-card {
 
   /* 链接颜色跟随主色 */
   .link { color: var(--brand); }
-  .link:hover { color: var(--brand-deep); }
+  .link:hover { color: var(--brand); }
 
   /* 侧栏导航图标微动 */
   .side-nav button svg { transition: transform .16s var(--ds-ease-out); }
@@ -570,7 +556,7 @@ html[data-theme="dark"] .hero-card {
   }
   .side-logout::after {
     content: "退出";
-    font-size: 12px;
+    font-size: calc(12px * var(--fs-scale));
     letter-spacing: .05em;
   }
   .side-foot { gap: 8px; }
@@ -616,7 +602,7 @@ html[data-theme="dark"] .hero-card {
   background: #f7f6fe;
   border-color: #ddd6fa;
   color: #55517a;
-  font-size: 13px;
+  font-size: calc(13px * var(--fs-scale));
   line-height: 1.65;
 }
 html[data-theme="dark"] .tip {
@@ -625,7 +611,7 @@ html[data-theme="dark"] .tip {
   color: var(--text-2);
 }
 .formula-note {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--fs-scale));
   line-height: 1.55;
 }
 .formula-note summary { font-weight: 650; }
@@ -738,10 +724,10 @@ html[data-theme="dark"] .tip {
     width: var(--rail-slot); height: var(--rail-slot);
     flex: 0 0 var(--rail-slot);
     border-radius: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--fs-scale));
     margin: 0;
   }
-  .side-brand-text b { font-size: 15px; }
+  .side-brand-text b { font-size: calc(15px * var(--fs-scale)); }
 
   /* 导航项：图标线 = padding-left，文字线 = 图标线 + 槽位 + 间距 */
   .side-nav { padding-inline: calc(var(--rail-ico) - 13px) !important; }
@@ -853,7 +839,7 @@ html[data-theme="dark"] .tip {
   border: 1px solid color-mix(in srgb, var(--brand) 36%, transparent);
   background: var(--brand-soft);
   color: var(--brand-ink);
-  font-size: 11px;
+  font-size: calc(11px * var(--fs-scale));
   font-weight: 700;
   white-space: nowrap;
 }

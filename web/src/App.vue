@@ -139,6 +139,7 @@ import SiteFooter from './components/SiteFooter.vue'
 import { activeId as activeShopId, loadShops, shops, globalSession, hasAnyPassword } from './shopStore'
 import { allShopsMode } from './shopScope'
 import { shopPickedThisSession, clearShopPicked } from './shopId'
+import { syncPrefs } from './clientState'
 import { gfStatus, gfPanelOpen, gfRebindRequest } from './gfState'
 import { applyPageMeta } from './seo'
 import {
@@ -384,6 +385,9 @@ onMounted(() => {
   checkAuth()
   loadShops()
   startRealtime()
+  // 界面偏好以服务端为准（data/ 里的 client_state），这里静默对一次账：
+  // 本机只是缓存，换设备 / 清缓存后仍按上次的排序和列显隐来。
+  syncPrefs()
   window.addEventListener('xy-unauthorized', onUnauthorized)
   window.addEventListener('hashchange', onHash)
   window.addEventListener('keydown', onGlobalKey)
@@ -983,7 +987,7 @@ function goSettingsFromModal() {
         <KeepAlive :max="7">
           <Overview v-if="view === 'overview'" :key="'ov-' + activeShopId" :refreshKey="refreshKey" @add="openAdd" @goto-records="gotoRecords" @goto-record="gotoRecord" @goto-product="gotoProduct" @goto-settings="switchView('settings')" @goto-calc="calcOpen = true" @goto-report="reportOpen = true" @notify="notify" />
           <Records v-else-if="view === 'records'" :key="'rc-' + activeShopId" :refreshKey="refreshKey" :highlightId="highlightId" :focusQuery="focusQuery" :focusNorm="focusNorm" :focusType="focusType" :focusNonce="focusNonce" @add="openAdd" @edit="openEdit" @refresh="bump" @notify="notify" @goto-group="gotoGroup" @goto-consign="gotoConsign" @batch="openBatch" />
-          <Groups v-else-if="view === 'groups'" :key="'gp-' + activeShopId" :refreshKey="refreshKey" :focusGroupId="focusGroupId" @notify="notify" @edit="openEdit" @view="openViewRecord" @focused="focusGroupId = null" />
+          <Groups v-else-if="view === 'groups'" :key="'gp-' + activeShopId" :refreshKey="refreshKey" :focusGroupId="focusGroupId" @notify="notify" @edit="openEdit" @view="openViewRecord" @focused="focusGroupId = null" @goto-settings="gotoSettings" />
           <Consign v-else-if="view === 'consign'" :key="'cs-' + activeShopId" :refreshKey="refreshKey" :initialTab="consignTab" :focusNonce="consignFocusNonce" @notify="notify" />
           <Operations v-else-if="view === 'operations'" :key="'op-' + activeShopId" :refreshKey="refreshKey" :globalAdmin="globalSession" :initialTab="operationsTab" @notify="notify" @refresh="bump" @goto-records="gotoRecords" @goto-record="gotoRecord" @goto-group="gotoGroup" @goto-consign="gotoConsign" @goto-settings="gotoSettings" @use-price="openAdd" />
           <Settings v-else :key="'st-' + activeShopId" :refreshKey="refreshKey" :focusPanel="settingsFocusPanel" :focusNonce="settingsFocusNonce" @notify="notify" @refresh="bump" @open-report="reportOpen = true" @goto-operations="gotoOperations" />

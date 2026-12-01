@@ -114,6 +114,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // 仅处理同源
   // 接口与 SSE 保持直连，避免 Service Worker 在每次查询前多加一层调度。
   if (url.pathname.indexOf('/api/') === 0) return;
+  // 公开分享页是服务端直出的独立 HTML，不属于单页应用外壳。
+  // 一旦被 SW 接管，离线回退会拿 index.html 顶替，链接就变成打开 App 了。
+  if (url.pathname.indexOf('/s/') === 0) return;
   // 文件名带内容哈希，内容永远不变。重复访问直接读缓存，不再先等网络。
   // 品牌图标 / OG 图 / favicon / manifest 也是稳定静态资源，纳入同一策略。
   if (url.pathname.indexOf('/assets/') === 0 || isStableAsset(url.pathname)) {

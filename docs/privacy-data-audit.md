@@ -16,6 +16,8 @@
 - 联单：标题、备注、成员订单、外部成交、完结状态和成本分摊结果。入口：`server/groups.go`、`web/src/views/Groups.vue`。
 - 寄卖与代采：归属人、商品、金额、垫付、结算流水和备注。入口：`server/extras.go`、`web/src/views/Consign.vue`。
 - 月度目标、运费标签、识别反馈和撤销快照：保存在自建服务 SQLite。入口：`server/settings.go`、`server/extras.go`、`server/undo.go`。
+- 未提交录单草稿与界面偏好（明细排序、列显示）：同时保存在自建服务 SQLite 的 `client_state` 表（权威副本）和浏览器 localStorage（缓存）。入口：`server/clientstate.go`、`web/src/clientState.js`。
+- 联单分享链接：由用户主动生成，`share_links` 表只存令牌、创建时间与到期时间（不存业务数据）。公开页 `/s/<令牌>` 实时从 `link_groups` 读取并渲染，仅输出联单标题、成交日期、卖出价、货品成本、手续费、运费、到手价与利润；不含买家昵称与订单号。默认 7 天有效，可重新生成（旧链接立即失效）或停止分享。对外地址优先取设置页里的「分享链接地址」（`settings.site_origin`），其次 `SITE_ORIGIN` 环境变量，都未配置时按请求推断。入口：`server/share.go`、`server/settings.go`、`web/src/views/Groups.vue`。
 
 所有经营数据默认保存在部署者自己的 SQLite 数据库和附件目录中，不上报到项目维护者。
 
@@ -38,13 +40,13 @@
 
 ## 5. 浏览器本地状态
 
-- localStorage：主题、减少动效、当前店铺、表格排序和列显示、安装提示、更新提示、录单草稿。
+- localStorage：主题、减少动效、当前店铺、安装提示、更新提示；以及表格排序、列显示、录单草稿的本地缓存（这三项在服务端 `client_state` 表另有权威副本，清掉缓存不会丢）。
 - sessionStorage：客户端实时同步标识、选店会话标记、预加载错误限流和更新提示限流。
 - Service Worker Cache：页面壳和带哈希的前端资源，用于离线启动；不缓存 `/api/*`。
 
 ## 6. 备份与导出
 
-- 自动备份：部署者可配置周期和保留份数，保存在数据库同目录的 `backups/` 或 `BACKUP_DIR`。
+- 自动备份：部署者可配置周期和保留份数，保存在数据库同目录的 `backups/` 或 `BACKUP_DIR`。备份是整库复制，因此 `client_state`（草稿与界面偏好）也在备份范围内。
 - 手动导出：JSON、CSV、Excel 只导出当前店铺；导出文件不包含访问密码和 OCR API Key。
 - 撤销快照：部分删除、覆盖导入和备份删除操作会生成短时撤销数据。
 

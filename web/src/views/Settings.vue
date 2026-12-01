@@ -83,6 +83,9 @@ function openFocusedPanel() {
     gfOpen.value = true
   } else if (props.focusPanel === 'backup') {
     backupOpen.value = true
+  } else if (props.focusPanel === 'origin') {
+    // 联单页发现分享链接是内网地址时，一键跳过来直接打开填写框
+    originOpen.value = true
   } else if (props.focusPanel === 'version') {
     // 「查看更新」提示跳转到设置后直接打开版本信息窗口，
     // 否则只切到设置页、用户还得自己找版本入口，看起来像没跳转。
@@ -227,6 +230,50 @@ const aliOpen = ref(false)   // 支付宝账单导入       // 闲鱼同步二�
 const versionLabel = computed(() => {
   try { return document.querySelector('meta[name="xy-version"]')?.content || '—' } catch (e) { return '—' }
 })
+
+// ---------- 分享链接的对外地址 ----------
+// 反代终止 TLS 后回源是 http + 内网 IP，服务端推断不出公网域名，只有用户知道。
+// 这里让用户填一次，分享链接就是朋友真的能打开的地址。
+const originOpen = ref(false)
+const originForm = ref('')
+const originSaving = ref(false)
+const originMsg = ref(null)
+const currentOrigin = computed(() => (typeof window !== 'undefined' ? window.location.origin : ''))
+const originSource = computed(() => meta.value.site_origin_source || 'auto')
+const originLabel = computed(() => ({
+  db: meta.value.site_origin || '已配置',
+  env: meta.value.site_origin_env || '环境变量',
+  auto: '按访问地址自动'
+}[originSource.value] || '按访问地址自动'))
+const originPreview = computed(() => {
+  const v = originForm.value.trim().replace(/\/+$/, '')
+  return v ? `${v}/s/…` : ''
+})
+// 内网 / 回环地址分享出去朋友是打不开的，提前讲清楚，别等对方点开空白才发现
+const originIsPrivate = computed(() => /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(originForm.value.trim()))
+function openOrigin() {
+  originForm.value = meta.value.site_origin || ''
+  originMsg.value = null
+  originOpen.value = true
+}
+function useCurrentOrigin() {
+  originForm.value = currentOrigin.value
+  originMsg.value = null
+}
+async function saveOrigin() {
+  if (originSaving.value) return
+  originSaving.value = true
+  originMsg.value = null
+  try {
+    const v = originForm.value.trim()
+    await api.saveSettings({ site_origin: v })
+    await load()
+    originMsg.value = { ok: true, text: v ? '已保存，分享链接会用它生成' : '已设为自动，按当前访问地址生成' }
+    emit('notify', v ? '对外地址已保存' : '已改为自动')
+  } catch (e) {
+    originMsg.value = { ok: false, text: e.message || '保存失败' }
+  } finally { originSaving.value = false }
+}
 
 // ---------- 访问密码 ----------
 const auth = ref({ enabled: false })
@@ -796,7 +843,7 @@ async function test() {
         <button class="set-row" @click="emit('open-report')">
           <span class="set-row-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3"/><path d="M8 3v4M16 3v4M4 9h16"/><path d="M9 14l2 2 4-4"/></svg></span>
           <span class="set-row-main"><b>经营报告</b><small>一键生成周报 / 月报，直接复制分享</small></span>
-          <span class="badge badge-pending">推荐</span>
+          <span class="badge badge-brand">推荐</span>
           <svg class="set-row-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
         </button>
       </div>
@@ -838,7 +885,7 @@ async function test() {
     <section class="set-group set-group--security">
       <div class="set-group-head">
         <span class="set-group-symbol" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></span>
-        <div><b>店铺与安全</b><span>多店铺隔离与访问权限</span></div>
+        <div><b>店铺与安全</b><span>多店铺隔离、对外链接与访问权限</span></div>
       </div>
       <div class="card set-group-items">
         <button class="set-row" @mouseenter="preloadPanel('shop')" @focus="preloadPanel('shop')" @click="shopOpen = true">
@@ -856,6 +903,12 @@ async function test() {
           <span class="set-row-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span>
           <span class="set-row-main"><b>只读账号</b><small>独立密码，只能查看不能修改</small></span>
           <span class="badge" :class="!auth.enabled ? 'badge-buy' : (meta.has_readonly ? 'badge-ok' : 'badge-buy')"><span class="dot"></span>{{ !auth.enabled ? '需先设管理密码' : (meta.has_readonly ? '已开启' : '未设置') }}</span>
+          <svg class="set-row-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+        <button v-if="canManageGlobals" class="set-row" @click="openOrigin">
+          <span class="set-row-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></span>
+          <span class="set-row-main"><b>分享链接地址</b><small>{{ originLabel }}</small></span>
+          <span class="badge" :class="originSource === 'auto' ? 'badge-pending' : 'badge-ok'"><span class="dot"></span>{{ originSource === 'auto' ? '自动' : '已配置' }}</span>
           <svg class="set-row-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
         </button>
       </div>
@@ -1177,6 +1230,43 @@ async function test() {
             <button v-if="meta.has_readonly" class="btn btn-ghost btn-danger" @click="clearReadonly">清除只读密码</button>
             <button class="btn btn-primary" @click="saveReadonly" :disabled="!readonlyPwd">保存</button>
           </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- 分享链接地址：反代部署时朋友能打开的域名 -->
+    <div v-if="originOpen" class="modal-mask set-sheet" @click.self="originOpen = false">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="分享链接地址">
+        <div class="modal-head"><h3>分享链接地址</h3><button class="x" @click="originOpen = false" aria-label="关闭">×</button></div>
+        <div class="modal-body">
+          <p class="muted set-sheet-desc">
+            联单分享页是给朋友直接打开的公开链接，所以要用他能访问的地址。用 Nginx / Caddy 反代到公网时，
+            这里填你的域名；留空则按当前访问地址生成。
+          </p>
+          <div class="readonly-row">
+            <input class="input" v-model="originForm" placeholder="https://xy.example.com"
+                   inputmode="url" spellcheck="false" autocomplete="off" />
+            <button class="btn btn-sm" type="button" @click="useCurrentOrigin">用当前地址</button>
+          </div>
+          <p class="muted set-sheet-desc" v-if="originPreview">
+            分享链接会是：<span class="mono">{{ originPreview }}</span>
+          </p>
+          <p class="muted set-sheet-desc" v-else>
+            留空即自动：内网直连时是 <span class="mono">http://IP:端口</span>，反代后请填公网域名。
+          </p>
+          <div v-if="originIsPrivate" class="tip err" role="status">
+            这是内网地址，朋友那边打不开。建议填反代后的公网域名（如 https://xy.example.com）。
+          </div>
+          <div v-if="originMsg" class="tip" :class="originMsg.ok ? '' : 'err'" role="status">{{ originMsg.text }}</div>
+          <div v-if="originSource === 'env'" class="notice-box">
+            当前生效值来自环境变量 <span class="mono">SITE_ORIGIN</span>；在这里保存后会覆盖它。
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" @click="originOpen = false">取消</button>
+          <button class="btn btn-primary" :disabled="originSaving" @click="saveOrigin">
+            <span v-if="originSaving" class="spin"></span>{{ originSaving ? '保存中…' : '保存' }}
+          </button>
         </div>
       </div>
     </div>

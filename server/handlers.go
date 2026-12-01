@@ -352,6 +352,8 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/groups/merge-suggestions", authWrap(handleGroupMergeSuggestions))
 	mux.HandleFunc("/api/groups/merge-apply", authWrap(handleGroupMergeApply))
 	mux.HandleFunc("/api/groups/", authWrap(handleGroupByID))
+	// 联单金额总览的分享链接管理（公开页 /s/<token> 在 main.go 注册）
+	mux.HandleFunc("/api/share/groups", authWrap(handleShareGroups))
 	mux.HandleFunc("/api/settings", authWrap(handleSettings))
 	mux.HandleFunc("/api/settings/test", authWrap(handleSettingsTest))
 	mux.HandleFunc("/api/tags", authWrap(handleTags))
@@ -385,6 +387,8 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/consign/settlements", authWrap(handleConsignSettlements))
 	mux.HandleFunc("/api/consign/settlements/", authWrap(handleConsignSettlementByID))
 	mux.HandleFunc("/api/ocr-feedback", authWrap(handleOCRFeedback))
+	// 草稿 / 界面偏好的服务端副本（浏览器 localStorage 只是缓存）
+	mux.HandleFunc("/api/client-state", authWrap(handleClientState))
 	mux.HandleFunc("/api/backup/verify", authWrap(handleBackupVerify))
 	// 经营中心：体检、物流账单、服务费核销、归属人对账、批次、定价与多店驾驶舱
 	mux.HandleFunc("/api/operations/todos", authWrap(cachedGET(45*time.Second, handleOperationsTodos)))

@@ -71,3 +71,6 @@ __pycache__/
 /*.exe~
 /$null
 /]
+
+# 版本锁文件（FileLock 运行时产生，不入库）
+version/.lock

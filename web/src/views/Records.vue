@@ -7,6 +7,7 @@ import AnimatedNumber from '../components/AnimatedNumber.vue'
 import GroupPicker from '../components/GroupPicker.vue'
 import { confirm } from '../confirm'
 import { undoAction } from '../feedback'
+import { readPref, writePref } from '../clientState'
 import { fmtMoney, fmtNum, shortTime, todayStr } from '../utils'
 
 const props = defineProps({ refreshKey: { type: Number, default: 0 }, highlightId: { type: Number, default: 0 }, focusQuery: { type: String, default: '' }, focusNorm: { type: String, default: '' }, focusType: { type: String, default: '' }, focusNonce: { type: Number, default: 0 } })
@@ -21,8 +22,9 @@ async function loadTodo() {
 }
 const from = ref('')
 const to = ref('')
-let savedSort = {}
-try { savedSort = JSON.parse(localStorage.getItem('xy_sort') || '{}') } catch (e) {}
+// 排序 / 列显隐属于用户设置：服务端（data/ 里的 client_state）是权威副本，
+// 这里读的是本地缓存，只是为了让首屏不用等网络就能按上次的样子渲染。
+const savedSort = readPref('sort', {})
 const sort = ref(savedSort.sort || 'time')
 const order = ref(savedSort.order || 'desc')
 // 价格区间：只留最低价 / 最高价（原来还有「精确金额」，太绕，去掉了）
@@ -31,8 +33,7 @@ const maxAmount = ref('')
 const batchField = ref('note')
 const batchValue = ref('')
 const colPanelOpen = ref(false)
-let savedCols = { shot: false, shipping: true, fee: true, time: true }
-try { savedCols = { ...savedCols, ...JSON.parse(localStorage.getItem('xy_columns') || '{}') } } catch (e) {}
+const savedCols = { shot: false, shipping: true, fee: true, time: true, ...readPref('columns', {}) }
 const showCols = ref(savedCols)
 const page = ref(1)
 const pageSize = ref(20)
@@ -777,10 +778,10 @@ watch([minAmount, maxAmount], () => {
 // 手动改日期时取消预设 chip 高亮（applyRange 内部设置时跳过）
 watch([from, to], () => { if (!settingRange) activeRange.value = -1 })
 watch([sort, order], () => {
-  try { localStorage.setItem('xy_sort', JSON.stringify({ sort: sort.value, order: order.value })) } catch (e) {}
+  writePref('sort', { sort: sort.value, order: order.value })
 })
 watch(showCols, (v) => {
-  try { localStorage.setItem('xy_columns', JSON.stringify(v)) } catch (e) {}
+  writePref('columns', v)
 }, { deep: true })
 const batchBusy = ref(false)
 async function applyBatchEdit() {

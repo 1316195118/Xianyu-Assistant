@@ -18,7 +18,7 @@
   --ds-brand: var(--brand);
   --ds-brand-strong: var(--brand-deep);
   --ds-brand-soft: var(--brand-soft);
-  --ds-on-brand: #4a3600;
+  --ds-on-brand: var(--brand-on);
   --ds-info: var(--blue);
   --ds-info-soft: var(--blue-soft);
   --ds-success: var(--down);
@@ -27,18 +27,18 @@
   --ds-danger-soft: var(--up-soft);
   --ds-profit-positive: var(--up); /* 中国账务习惯：盈利用红色 */
   --ds-profit-negative: var(--down); /* 亏损用绿色 */
-  --ds-warning: #a46100;
+  --ds-warning: #9a5b00;
   --ds-warning-soft: #fff3d6;
 
   /* 字体：保留现有密度，只把层级和用途固定下来。 */
-  --ds-type-caption: 11px;
-  --ds-type-meta: 12px;
-  --ds-type-body: 14px;
-  --ds-type-card-title: 15px;
-  --ds-type-section: 17px;
-  --ds-type-page: 20px;
-  --ds-type-metric: 22px;
-  --ds-type-display: 38px;
+  --ds-type-caption: calc(11px * var(--fs-scale));
+  --ds-type-meta: calc(12px * var(--fs-scale));
+  --ds-type-body: calc(14px * var(--fs-scale));
+  --ds-type-card-title: calc(15px * var(--fs-scale));
+  --ds-type-section: calc(17px * var(--fs-scale));
+  --ds-type-page: calc(20px * var(--fs-scale));
+  --ds-type-metric: calc(22px * var(--fs-scale));
+  --ds-type-display: calc(38px * var(--fs-scale));
   --ds-leading-tight: 1.25;
   --ds-leading-body: 1.6;
   --ds-leading-relaxed: 1.75;
@@ -69,7 +69,7 @@
 
   --ds-border-subtle: color-mix(in srgb, var(--border) 78%, rgba(255, 255, 255, .07));
   --ds-border-control: color-mix(in srgb, var(--border-strong) 88%, rgba(255, 255, 255, .08));
-  --ds-on-brand: #2a1f00;
+  --ds-on-brand: var(--brand-on);
   --ds-warning: #f0c95a;
   --ds-warning-soft: var(--brand-soft);
 

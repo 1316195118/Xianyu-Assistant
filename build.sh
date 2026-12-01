@@ -12,9 +12,12 @@ python tools/package_goofish_extension.py
 
 echo "[3/8] 安装前端依赖并打包 Vue ..."
 cd "$ROOT/web"
-# CI(Ubuntu) 走标准 npm ci。本机 WorkBuddy 的 safe-delete 钩子会拦截 npm ci
-# 对 node_modules 的批量删除；失败时回退到增量 npm install，保证构建可完成。
-if ! npm ci --no-audit --no-fund; then
+# 依赖已与 lock 一致时跳过安装：npm ci 会整目录重建 node_modules，几千个文件
+# 的删除在本机会撞上 safe-delete 的单次调用配额，把后面的构建一起拖垮；
+# 而重复安装对产物没有任何收益。CI 上 node_modules 不存在，仍走标准 npm ci。
+if [ -f node_modules/.package-lock.json ] && [ node_modules/.package-lock.json -nt package-lock.json ]; then
+  echo "      依赖已是 lock 版本，跳过安装"
+elif ! npm ci --no-audit --no-fund; then
   echo "      npm ci 被环境安全策略拦截，回退到增量 npm install ..."
   npm install --no-audit --no-fund
 fi

@@ -250,6 +250,17 @@ var noBroadcastWrites = map[string]bool{
 	"/api/groups/candidates": true,
 }
 
+// quietWritePaths：这些写入只保存「客户端自己的状态」（草稿、界面偏好），
+// 不影响任何业务数据，因此不需要清重型读缓存、不需要写审计、也不需要广播。
+// 它们仍然是写方法，仍然要完整走一遍鉴权 / 只读限制 / 店铺隔离。
+var quietWritePaths = map[string]bool{
+	"/api/client-state": true,
+}
+
+func quietWritePath(path string) bool {
+	return quietWritePaths[path]
+}
+
 func shouldBroadcast(method, path string) bool {
 	if !isWriteMethod(method) {
 		return false

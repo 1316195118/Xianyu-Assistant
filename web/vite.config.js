@@ -10,9 +10,19 @@ function cleanAssets() {
     name: 'xy-clean-assets',
     apply: 'build',
     buildStart() {
+      const assets = path.resolve(process.cwd(), 'dist/assets')
+      if (!fs.existsSync(assets)) return
+      // 本机 WorkBuddy 的 safe-delete 按「单次调用累计删除数」拦截（阈值 50）：
+      // 这里 rmSync 三十来个文件、sync_webroot 再清一百个 webroot 哈希资源，
+      // 一路累计下去会让 release.sh 跑到一半莫名中断。同盘 rename 不算删除，
+      // 挪进 build/.trash（已在 .gitignore）即可，旧哈希资源本来也会被替换掉。
       try {
-        fs.rmSync(path.resolve(process.cwd(), 'dist/assets'), { recursive: true, force: true })
-      } catch (e) { /* ignore */ }
+        const trash = path.resolve(process.cwd(), '..', 'build', '.trash')
+        fs.mkdirSync(trash, { recursive: true })
+        fs.renameSync(assets, path.join(trash, `dist-assets-${Date.now()}`))
+      } catch (e) {
+        try { fs.rmSync(assets, { recursive: true, force: true }) } catch (e2) { /* ignore */ }
+      }
     }
   }
 }

@@ -213,6 +213,10 @@ export const api = {
     return req('/api/groups/candidates' + (q ? '?' + q : ''))
   },
   groupsByItem(id) { return req('/api/groups/by-item/' + id) },
+  // 联单金额总览的分享链接：GET 读当前链接，POST 重新生成，DELETE 停止分享。
+  groupShare() { return req('/api/share/groups') },
+  createGroupShare() { return req('/api/share/groups', { method: 'POST' }) },
+  stopGroupShare() { return req('/api/share/groups', { method: 'DELETE' }) },
   autoMergeGroups() {
     return req('/api/groups/auto-merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
   },
@@ -252,6 +256,18 @@ export const api = {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text })
     })
+  },
+  // ---------- 客户端状态（草稿 / 界面偏好的服务端副本）----------
+  clientState(scope) { return req('/api/client-state?scope=' + encodeURIComponent(scope)) },
+  saveClientState(payload) {
+    return req('/api/client-state', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    })
+  },
+  clearClientState(scope, name) {
+    const q = new URLSearchParams({ scope })
+    if (name) q.set('name', name)
+    return req('/api/client-state?' + q.toString(), { method: 'DELETE', timeoutMs: 8000 })
   },
   // ---------- 设置 ----------
   getSettings() { return req('/api/settings') },

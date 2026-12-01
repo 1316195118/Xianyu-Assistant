@@ -214,6 +214,15 @@ CREATE TABLE IF NOT EXISTS settings (
 	if err := createAuditTable(); err != nil {
 		return err
 	}
+	// 客户端状态表：录单草稿与界面偏好的服务端权威副本，
+	// 保证它们不只在浏览器里存在（清缓存/换设备后仍然在）。
+	if err := createClientStateTable(); err != nil {
+		return err
+	}
+	// 联单金额总览的对外分享链接（不含业务数据，只有令牌与有效期）。
+	if err := createShareTable(); err != nil {
+		return err
+	}
 	if err := createTodoCenterTables(); err != nil {
 		return err
 	}

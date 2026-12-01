@@ -147,8 +147,8 @@ async function shareImage() {
     g.fillStyle = '#fffdf7'
     g.fillRect(0, 0, W, H)
     const topGradient = g.createLinearGradient(0, 0, W, 0)
-    topGradient.addColorStop(0, '#f4b400')
-    topGradient.addColorStop(.55, '#e59a00')
+    topGradient.addColorStop(0, '#8f7dff')
+    topGradient.addColorStop(.55, '#6d5bf5')
     topGradient.addColorStop(1, '#3f73df')
     g.fillStyle = topGradient
     g.fillRect(0, 0, W, 12)
@@ -228,10 +228,10 @@ async function shareImage() {
       }
     })
 
-    g.fillStyle = '#fff8e1'
+    g.fillStyle = '#f6f4ef'
     roundRect(pad, 890, W - pad * 2, 118, 20); g.fill()
-    g.strokeStyle = '#f0d98a'; g.lineWidth = 2; g.stroke()
-    g.fillStyle = '#6e5600'
+    g.strokeStyle = '#e3ded2'; g.lineWidth = 2; g.stroke()
+    g.fillStyle = '#5a5344'
     g.font = '700 18px "PingFang SC", "Microsoft YaHei", sans-serif'
     g.fillText('口径说明', pad + 24, 926)
     g.font = '500 17px "PingFang SC", "Microsoft YaHei", sans-serif'

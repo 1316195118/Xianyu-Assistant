@@ -58,6 +58,8 @@ func main() {
 	registerAPI(mux)
 	mux.HandleFunc("/robots.txt", serveRobots)
 	mux.HandleFunc("/sitemap.xml", serveSitemap)
+	// 联单成交清单的公开只读页：免登录，靠令牌访问，服务端直出 HTML
+	mux.HandleFunc("/s/", handleSharePage)
 
 	sub, err := fs.Sub(webrootFS, "webroot")
 	if err != nil {
@@ -201,12 +203,10 @@ func spaHandler(sub fs.FS, fileServer http.Handler) http.Handler {
 
 func requestOrigin(r *http.Request) string {
 	// 反代场景下（Nginx/Caddy 终止 TLS 后回源 http），请求头与 TLS 都无法反映
-	// 真实对外 URL。允许显式配置 SITE_ORIGIN 精确覆盖，例如 https://xy.example.com。
-	// 未配置时维持原有推断逻辑，不影响现有部署。
-	if configured := strings.TrimRight(strings.TrimSpace(os.Getenv("SITE_ORIGIN")), "/"); configured != "" {
-		if strings.HasPrefix(configured, "http://") || strings.HasPrefix(configured, "https://") {
-			return configured
-		}
+	// 真实对外 URL。优先用设置页里配的地址，其次 SITE_ORIGIN 环境变量；
+	// 两者都没有时维持原有推断逻辑，不影响现有部署。
+	if configured := effectiveSiteOrigin(); configured != "" {
+		return configured
 	}
 	scheme := "http"
 	if r.TLS != nil {
@@ -415,7 +415,7 @@ func injectIndexMeta(data []byte, meta indexMeta, origin, requestPath string) []
 
 func serveRobots(w http.ResponseWriter, r *http.Request) {
 	origin := strings.TrimSuffix(requestOrigin(r), "/")
-	body := "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /downloads/\n\nSitemap: " + origin + "/sitemap.xml\n"
+	body := "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /downloads/\nDisallow: /s/\n\nSitemap: " + origin + "/sitemap.xml\n"
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if r.Method != http.MethodHead {

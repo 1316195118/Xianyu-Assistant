@@ -6,6 +6,7 @@ import './desktop.css'
 import './theme'
 import { initInteractions } from './interactions'
 import { applyPageMeta, publicPageForPath } from './seo'
+import { syncPrefs, hasPrefCache } from './clientState'
 
 const publicLoaders = {
   about: () => import('./pages/AboutPage.vue'),
@@ -22,6 +23,15 @@ async function mountPage() {
     const component = (await publicLoaders[page]()).default
     createApp(component).mount('#app')
     return
+  }
+  // 界面偏好以服务端为准、本地只是缓存。这台设备还没有缓存时（首访 / 清过数据 / 换设备）
+  // 先等一次同步再挂载，免得首屏按默认排序渲染、下一帧才跳成上次的样子。
+  // 有缓存时直接用它，不等网络——热启动的首屏延迟不受影响。
+  // 最多等 1.5 秒：网络半断时不能让「取偏好」把整个首屏卡住，超时就先用默认值渲染。
+  if (!hasPrefCache()) {
+    try {
+      await Promise.race([syncPrefs(), new Promise((r) => setTimeout(r, 1500))])
+    } catch (e) { /* 离线：用默认值，不影响记账 */ }
   }
   createApp(App).mount('#app')
 }

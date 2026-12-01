@@ -399,6 +399,14 @@ func authWrap(fn http.HandlerFunc) http.HandlerFunc {
 		}
 		r = withShop(r, sid)
 		if isWriteMethod(r.Method) {
+			// 客户端状态（草稿 / 界面偏好）是边打字边自动保存的高频小写入：
+			// 每次都清空重型读缓存、记一条审计并不合适——别人正在看的明细会被反复
+			// 触发重查，审计表也会被草稿淹没。这类写入仍走完上面的全部鉴权、
+			// 只读限制与店铺隔离，只是不参与缓存失效、审计和广播。
+			if quietWritePath(r.URL.Path) {
+				fn(w, r)
+				return
+			}
 			r, _ = withAuditCapture(r)
 			cap := &statusCapture{ResponseWriter: w, status: 200}
 			fn(cap, r)
