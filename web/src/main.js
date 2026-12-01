@@ -34,6 +34,24 @@ async function mountPage() {
     } catch (e) { /* 离线：用默认值，不影响记账 */ }
   }
   createApp(App).mount('#app')
+  prefetchRouteChunks()
+}
+
+// 空闲时把各页签的分包提前取回来（走缓存，不占首屏）。
+// 部署新版后如果断网，没访问过的页签分包本来会缺，点进去就是空白；
+// 提前预热后，离线切页签也能正常打开。
+function prefetchRouteChunks() {
+  const conn = navigator.connection || {}
+  if (conn.saveData) return
+  const load = () => {
+    import('./views/Records.vue').catch(() => {})
+    import('./views/Groups.vue').catch(() => {})
+    import('./views/Consign.vue').catch(() => {})
+    import('./views/Operations.vue').catch(() => {})
+    import('./views/Settings.vue').catch(() => {})
+  }
+  if ('requestIdleCallback' in window) requestIdleCallback(load, { timeout: 5000 })
+  else setTimeout(load, 2500)
 }
 
 mountPage().catch((error) => {
@@ -50,7 +68,12 @@ window.addEventListener('vite:preloadError', (e) => {
   try {
     const KEY = 'xy-preload-reload-at'
     const last = Number(sessionStorage.getItem(KEY) || 0)
-    if (last && Date.now() - last < 60000) return
+    if (last && Date.now() - last < 60000) {
+      // 一分钟内第二次：说明单纯刷新解决不了（断网 / 缓存残缺），
+      // 交给启动守护给用户「清除缓存并重试」的出口，别在原地反复刷。
+      if (window.__xyBootFail) window.__xyBootFail(true)
+      return
+    }
     sessionStorage.setItem(KEY, String(Date.now()))
   } catch (err) { /* 隐私模式：不做限流，直接重载一次 */ }
   location.reload()
@@ -62,14 +85,17 @@ window.addEventListener('vite:preloadError', (e) => {
 // 避免同一版本被「刷新页面」+「前往设置」重复打扰。
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then((reg) => {
+    // 带构建号的脚本 URL：内容一变浏览器就装新 SW，由它整包预缓存新壳。
+    // URL 不变则沿用现有注册，不会每次加载都重装。
+    const pageBuild = document.querySelector('meta[name="xy-build"]')?.getAttribute('content') || ''
+    const swUrl = pageBuild ? '/sw.js?v=' + encodeURIComponent(pageBuild) : '/sw.js'
+    navigator.serviceWorker.register(swUrl).then((reg) => {
       navigator.serviceWorker.addEventListener('message', (e) => {
         if (e.data && e.data.type === 'UPDATE_AVAILABLE') {
           // 静默：SW 已自行更新缓存；用户提示交给每日检查与设置页版本面板
         }
       })
       setTimeout(() => {
-        const pageBuild = document.querySelector('meta[name="xy-build"]')?.getAttribute('content') || ''
         reg.active && reg.active.postMessage({ type: 'CHECK_UPDATE', build: pageBuild })
       }, 3000)
     }).catch(() => {})

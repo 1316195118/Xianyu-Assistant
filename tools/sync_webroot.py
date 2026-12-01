@@ -117,6 +117,25 @@ def inject_meta(build, version=''):
     return build
 
 
+def inject_sw_build(build):
+    """把构建号写进 webroot/sw.js。
+
+    Service Worker 脚本内容不变，浏览器就不会装新 SW，安装期的「整包预缓存」
+    也就永远不会为新版本跑一次。让每次构建的脚本字节都不同（缓存名同步带上
+    构建号），部署后才会触发 install → 预缓存新 HTML 与新 assets → activate
+    清旧缓存，从根上消除「新壳配旧资源」的白屏组合。
+    """
+    p = os.path.join(DEST, 'sw.js')
+    if not os.path.isfile(p):
+        return
+    with open(p, encoding='utf-8') as f:
+        s = f.read()
+    if '__XY_BUILD__' not in s:
+        return
+    with open(p, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(s.replace('__XY_BUILD__', build))
+
+
 def sync_build_metadata(build):
     """让跳过版本递增的重同步也记录最新前端构建号。
 
@@ -224,6 +243,7 @@ def sync():
     else:
         version = sync_build_metadata(build)
     inject_meta(build, version)
+    inject_sw_build(build)
     print(f'前端产物同步完成：{count} 个文件（清理旧 assets {removed} 个）-> {DEST}（构建 {build} / 版本 {version or "跳过"}）')
 
 

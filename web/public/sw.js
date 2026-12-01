@@ -9,7 +9,11 @@
  *       本文件需由 tools/sync_webroot.py 把 web/public/ 合并进 webroot 后才会被分发，
  *       且页面里需要注册 navigator.serviceWorker.register('/sw.js')（web/src 不在本次改动范围）。
  */
-const CACHE = 'xianyu-stat-v3';
+// 构建号由 tools/sync_webroot.py 在同步时写入（源码里保持占位符）。
+// 缓存名带构建号：每次发版 install 都会重新预缓存「新 HTML + 新资源」，
+// 避免出现「缓存里是新壳、资源还是旧的」这类整页打不开的组合。
+const BUILD = '__XY_BUILD__';
+const CACHE = 'xianyu-stat-v3-' + BUILD;
 const BUILD_CACHE = 'xianyu-stat-build';
 const SHARE_CACHE = 'xianyu-share-v1';
 const SHARE_KEY = '/__xy-shared-image__';
@@ -93,6 +97,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keep = new Set([CACHE, BUILD_CACHE, SHARE_CACHE]);
     const keys = await caches.keys();
+    // 保留上一版的资源缓存：部署瞬间还开着的旧页面，切换页签时还要靠它取旧分包。
+    const older = keys.filter((k) => k.indexOf('xianyu-stat-v3-') === 0 && k !== CACHE).sort();
+    if (older.length) keep.add(older[older.length - 1]);
     await Promise.all(keys.map((k) => (keep.has(k) ? Promise.resolve() : caches.delete(k))));
     if (!(await readBuild())) {
       const build = await fetchBuild();
@@ -161,7 +168,7 @@ function shouldCache(url) {
 
 async function networkFirst(req, url) {
   try {
-    const res = await fetch(req);
+    const res = await fetchWithTimeout(req, req.mode === 'navigate' ? 8000 : 20000);
     if (res && res.ok && res.type === 'basic' && shouldCache(url)) {
       try {
         const cache = await caches.open(CACHE);
@@ -185,6 +192,17 @@ async function networkFirst(req, url) {
       statusText: 'Offline',
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     });
+  }
+}
+
+// 导航请求最多等 8 秒：超时直接回退缓存壳，宁可先开出旧版，也不要一直白着。
+async function fetchWithTimeout(req, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(req, { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
