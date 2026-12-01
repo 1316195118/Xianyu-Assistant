@@ -501,11 +501,12 @@ function toTop() {
 // 手机下拉刷新：只在页面顶部、没有弹窗时生效，跟手位移 + 松手回弹
 const pullDist = ref(0)
 const pullBusy = ref(false)
-let pullStart = null
+let pullStart = null   // { x, y }
+let pullActive = false // 是否已判定成「下拉」，判定前不抢手势
 // 所有浮层的遮罩类。少列一个，那个弹层里往下拖就会触发下拉刷新。
 const OVERLAY_SELECTOR = '.modal-mask, .gd-mask, .gs-mask, .gp-mask, .cmd-mask, .cp-mask, .iv-mask, .ali-mask, .confirm-mask'
 function pullBlocked() {
-  if (overlayOpen.value) return true
+  if (overlayOpen.value || needLogin.value) return true
   if (document.body.classList.contains('overlay-open')) return true
   return !!document.querySelector(OVERLAY_SELECTOR)
 }
@@ -521,20 +522,33 @@ function touchInScroller(target) {
   return false
 }
 function onPullStart(e) {
+  pullActive = false
   if (pullBusy.value || pullBlocked() || window.scrollY > 0 || e.touches.length !== 1) return
   if (touchInScroller(e.target)) return
-  pullStart = e.touches[0].clientY
+  pullStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
 }
 function onPullMove(e) {
-  if (pullStart == null) return
-  const d = e.touches[0].clientY - pullStart
-  if (d <= 0) { pullDist.value = 0; return }
+  if (!pullStart) return
+  const t = e.touches[0]
+  const dy = t.clientY - pullStart.y
+  const dx = t.clientX - pullStart.x
+  if (!pullActive) {
+    // 先判意图再抢手势：横向滑动（表格左右滑、侧滑）与轻点抖动都让给正常滚动，
+    // 纵向要明显大于横向且超过 12px 才算下拉，避免「手一抖就刷新」。
+    if (dy < 12) {
+      if (dy < 0) pullStart = null
+      return
+    }
+    if (Math.abs(dx) > dy * 0.9) { pullStart = null; return }
+    pullActive = true
+  }
   if (e.cancelable) e.preventDefault()
-  pullDist.value = Math.min(96, d * 0.5)
+  pullDist.value = Math.max(0, Math.min(96, dy * 0.5))
 }
 function onPullEnd() {
-  if (pullStart == null) return
+  if (!pullStart) return
   pullStart = null
+  pullActive = false
   if (pullDist.value >= 56) {
     pullBusy.value = true
     pullDist.value = 56
@@ -1012,7 +1026,7 @@ function goSettingsFromModal() {
     </main>
 
     <!-- 下拉刷新指示器 -->
-    <div class="pull-hint" :class="{ show: pullDist > 0, busy: pullBusy }" :style="{ '--pull': pullDist + 'px' }" aria-hidden="true">
+    <div class="pull-hint" :class="{ show: pullDist >= 10, busy: pullBusy }" :style="{ '--pull': pullDist + 'px' }" aria-hidden="true">
       <span v-if="pullBusy" class="spin"></span>
       <svg v-else class="pull-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></svg>
     </div>
