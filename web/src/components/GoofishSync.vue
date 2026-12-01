@@ -756,7 +756,7 @@ onMounted(async () => {
                 <span class="muted">{{ status.keepalive ? '已开启' : '已关闭' }} · {{ status.sso_saved ? 'SSO 凭证已保存' : '无 SSO 凭证' }}</span>
                 <HelpTip text="服务器能用 SSO 检查短期会话并刷新 _m_h5_tk 等签名令牌，但无法在闲鱼 H5 登录 cookie2 真失效后重新登录。&#10;长期稳定使用浏览器扩展：浏览器登录态变化会自动上报并校验，关机后服务器仍可用已保存凭证拉单。&#10;关闭这里只会停止服务器的后台检查，浏览器扩展仍可继续上报。" />
               </div>
-              <button class="gf-switch" :class="{ on: status.keepalive }" role="switch"
+              <button class="gf-switch" :class="{ on: status.keepalive }" role="switch" aria-label="后台登录检查"
                       :aria-checked="status.keepalive" @click="toggleKeepAlive">
                 <i></i>
               </button>

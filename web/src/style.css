@@ -51,7 +51,7 @@ body:has(.confirm-mask) { overflow: hidden; }
 /* 浮层内部的滚动不把「到顶后继续下拉」传给页面，避免触发下拉刷新/背景滚动 */
 .modal-body, .gd-body, .cmd-list, .gp-list, .ali-body, .ali-table-wrap,
 .cp-list, .al-list, .bi-queue, .set-sheet { overscroll-behavior-y: contain; }
-button, input, select, textarea { font-family: inherit; font-size: inherit; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 
 /* ---------- 布局 ---------- */
@@ -373,7 +373,7 @@ tbody tr:hover { background: #fbfcfe; }
 .field .hint { font-size: var(--fs-xs); color: var(--text-3); font-weight: 400; }
 .seg { display: flex; gap: var(--sp-2); }
 .seg button {
-  flex: 1; border: 1px solid var(--border-strong); background: var(--surface);
+  flex: 1; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2);
   padding: 9px; border-radius: 10px; cursor: pointer; font-weight: 600; transition: .15s;
 }
 .seg button.on-sell { background: var(--up-soft); border-color: #f0b6a8; color: var(--up); }
@@ -6722,6 +6722,16 @@ html[data-theme="dark"] .rec-table .meta-sep { color: #4a5464; }
 .gc-mini-acts .btn-danger:hover:not(:disabled) { color: var(--up); }
 .gc-mini-acts .btn:disabled { opacity: .35; }
 
+/* ---------- 全局更新进度窗口 ---------- */
+/* 复用 modal 外壳，只把宽度与内容区收紧；窗口内没有按钮，只有进度 */
+.progress-window { width: min(560px, 100%); }
+.progress-body { max-height: min(78vh, 720px); display: flex; flex-direction: column; gap: 12px; }
+.progress-foot { margin-top: 2px; text-align: center; font-size: calc(11.5px * var(--fs-scale)); }
+@media (max-width: 600px) {
+  .progress-window { width: 100%; border-radius: 16px 16px 0 0; }
+  .progress-body { max-height: 86vh; }
+}
+
 /* ---------- 联单详情面板 ---------- */
 .gd-mask {
   position: fixed; inset: 0; z-index: 130; display: flex; align-items: center; justify-content: center;
@@ -8521,7 +8531,7 @@ html[data-motion="reduce"] .set-row-arrow {
   overflow: hidden;
   border: 0;
   background: transparent;
-  color: var(--text-1);
+  color: var(--text);
   font: inherit;
   font-size: calc(12px * var(--fs-scale));
   font-weight: 700;

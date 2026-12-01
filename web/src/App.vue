@@ -125,6 +125,9 @@ const CommandPalette = lazyPanel('commandPalette')
 const PriceCalc = lazyPanel('priceCalc')
 const ReportPanel = lazyPanel('reportPanel')
 import ConfirmHost from './components/ConfirmHost.vue'
+import { closeUpdateProgress, updateProgressState } from './updateProgress'
+// 更新窗口只在真要显示时才加载，不占首屏体积
+const UpdateProgressDialog = defineAsyncComponent(() => import('./components/UpdateProgressDialog.vue'))
 import LoginView from './components/LoginView.vue'
 import { api } from './api'
 import { currentConfirm, settleConfirm } from './confirm'
@@ -364,6 +367,8 @@ async function runDailyUpdateCheck() {
     const result = await api.updateCheck()
     if (!result?.has_update || !result.latest || updateReleaseNotified(result)) return
     markUpdateReleaseNotified(result)
+    // 每日检查只留这一条提示，点开直接到设置里的「在线更新」；
+    // 独立的进度窗口只在点「立即更新」之后才出现。
     notify(
       `发现新版本 v${result.latest}，可前往设置查看更新`,
       false,
@@ -1094,5 +1099,6 @@ function goSettingsFromModal() {
     <PriceCalc :open="calcOpen" @close="calcOpen = false" @use="onCalcUse" />
     <ReportPanel :open="reportOpen" @close="reportOpen = false" />
     <ConfirmHost />
+    <UpdateProgressDialog v-if="updateProgressState.open" :initial="updateProgressState.initial" @close="closeUpdateProgress" />
   </div>
 </template>

@@ -15,7 +15,7 @@ const DIALOG_SELECTOR = [
 
 const FOCUSABLE = [
   'a[href]', 'button:not([disabled])', 'input:not([disabled])',
-  'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])'
+  'select:not([disabled])', 'textarea:not([disabled])', 'summary', '[tabindex]:not([tabindex="-1"])'
 ].join(',')
 
 function isVisible(el) {
@@ -43,7 +43,13 @@ function topDialog(list) {
 
 function focusables(root) {
   return [...root.querySelectorAll(FOCUSABLE)].filter(el => {
-    if (el.tabIndex < 0) return false
+    // 不能只看 el.tabIndex：<summary> 浏览器默认可聚焦，但属性读出来是 -1，
+    // 之前就是把它漏掉，Tab 从「网络代理」那行跳到遮罩背后的导航了。
+    if (el.getAttribute('tabindex') === '-1') return false
+    // 折叠的 <details> 里的内容浏览器根本不会 Tab 到，但无头 Chrome 里
+    // getClientRects() 仍可能非空；不排除它们会让 summary 误判成「不是末位」。
+    const folded = el.closest('details:not([open])')
+    if (folded && el.tagName !== 'SUMMARY') return false
     return isVisible(el)
   })
 }
