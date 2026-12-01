@@ -504,6 +504,19 @@ function toTop() {
 }
 
 // 手机下拉刷新：只在页面顶部、没有弹窗时生效，跟手位移 + 松手回弹
+// iOS 主屏幕 PWA（navigator.standalone）没有浏览器原生下拉刷新，
+// 而全局 overscroll-behavior-y:none 会把系统的橡皮筋回弹也禁掉，
+// 导致顶部下拉页面纹丝不动、毫无反馈。这个平台把橡皮筋还给系统：
+// 页面跟手拉下来，我们的手势只负责阈值判定与触发数据刷新。
+const isIOSStandalone = (() => {
+  const ios = /iP(hone|ad|od)/.test(navigator.platform || '') ||
+    (/MacIntel/.test(navigator.platform || '') && navigator.maxTouchPoints > 1)
+  return ios && navigator.standalone === true
+})()
+if (isIOSStandalone) {
+  document.documentElement.style.overscrollBehaviorY = 'auto'
+  document.body.style.overscrollBehaviorY = 'auto'
+}
 const pullDist = ref(0)
 const pullBusy = ref(false)
 let pullStart = null   // { x, y }
@@ -547,7 +560,9 @@ function onPullMove(e) {
     if (Math.abs(dx) > dy * 0.9) { pullStart = null; return }
     pullActive = true
   }
-  if (e.cancelable) e.preventDefault()
+  // iOS 主屏幕 PWA 不 preventDefault：橡皮筋由系统接管，页面跟手拉下来；
+  // 其他平台继续拦截，避免与系统手势/滚动打架。
+  if (e.cancelable && !isIOSStandalone) e.preventDefault()
   pullDist.value = Math.max(0, Math.min(96, dy * 0.5))
 }
 function onPullEnd() {

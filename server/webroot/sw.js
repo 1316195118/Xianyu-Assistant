@@ -12,7 +12,7 @@
 // 构建号由 tools/sync_webroot.py 在同步时写入（源码里保持占位符）。
 // 缓存名带构建号：每次发版 install 都会重新预缓存「新 HTML + 新资源」，
 // 避免出现「缓存里是新壳、资源还是旧的」这类整页打不开的组合。
-const BUILD = 'e1efc592bb';
+const BUILD = 'dc495ae133';
 const CACHE = 'xianyu-stat-v3-' + BUILD;
 const BUILD_CACHE = 'xianyu-stat-build';
 const SHARE_CACHE = 'xianyu-share-v1';
