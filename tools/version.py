@@ -143,6 +143,30 @@ def read_state(root=None):
     }
 
 
+ALLOWED_SECTIONS = ('优化', '修复', '新增')
+
+
+def validate_note(note):
+    """发布说明必须按「优化 / 修复 / 新增」分段。
+
+    这条规则 CI 也会查（release.yml 生成说明那一步），但只靠 CI 太晚：
+    release.sh 已经把提交和标签推上去了，CI 一挂就得补提交、挪标签。
+    在本地递增版本时先拦一次，错误在 push 之前暴露。
+    """
+    text = (note or '').strip()
+    if not text or text == DEFAULT_NOTE:
+        return
+    headings = [line[3:].strip() for line in text.splitlines() if line.startswith('## ')]
+    if not headings:
+        raise SystemExit(
+            'version/NEXT.md 缺少段标题：必须用「## 优化 / ## 修复 / ## 新增」分段，'
+            '只写列表项会被 CI 拒绝（本次未递增版本）')
+    bad = [h for h in headings if h not in ALLOWED_SECTIONS]
+    if bad:
+        raise SystemExit(
+            'version/NEXT.md 只允许「优化 / 修复 / 新增」三段，发现：' + '、'.join(bad))
+
+
 def read_note(root=None):
     p = _path(root, NEXT)
     try:
@@ -210,6 +234,7 @@ def bump(root=None, build='', note_override=None, write_go=True, quiet=False):
         version = version_for_count(count)
         ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         note = note_override if note_override is not None else read_note(root)
+        validate_note(note)
 
         entry = {'version': version, 'count': count, 'time': ts,
                  'note': note, 'build': build or ''}
@@ -285,7 +310,7 @@ def selftest():
     import shutil
     tmp = tempfile.mkdtemp(prefix='xy-ver-selftest-')
     try:
-        atomic_write(os.path.join(tmp, NEXT), NEXT_TEMPLATE + 'selftest note\n')
+        atomic_write(os.path.join(tmp, NEXT), NEXT_TEMPLATE + '## 修复\n\n- selftest note\n')
         for i in range(1, 2001):
             st = bump(root=tmp, build=f'hash{i}', write_go=False, quiet=True)
             check(st['count'] == i, f'状态 count {st["count"]} != {i}')
@@ -293,7 +318,16 @@ def selftest():
         hist = read_json(os.path.join(tmp, HISTORY), [])
         check(len(hist) == 2000, f'历史条数 {len(hist)} != 2000')
         check(len({h['version'] for h in hist}) == 2000, '历史存在重复版本')
-        check(hist[0]['note'] == 'selftest note', '首次更新说明未归档')
+        check(hist[0]['note'].endswith('selftest note'), '首次更新说明未归档')
+        # 说明格式校验：缺段标题、段名不在白名单都必须拒绝，且允许默认说明
+        for bad_note in ('- 只有列表项', '## 其它\n\n- x'):
+            try:
+                validate_note(bad_note)
+                failures.append(f'说明格式未拒绝: {bad_note!r}')
+            except SystemExit:
+                pass
+        validate_note('## 优化\n\n- 正常')
+        validate_note(DEFAULT_NOTE)
         check(all(h['note'] == DEFAULT_NOTE for h in hist[1:5]), 'NEXT.md 未正确重置')
         check(os.path.isfile(os.path.join(tmp, CHANGELOG)), '缺少 CHANGELOG.md')
         print('[4/6] 2000 次连续 bump：状态/历史/说明归档 OK')
