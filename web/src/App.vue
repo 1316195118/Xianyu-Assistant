@@ -502,12 +502,27 @@ function toTop() {
 const pullDist = ref(0)
 const pullBusy = ref(false)
 let pullStart = null
+// 所有浮层的遮罩类。少列一个，那个弹层里往下拖就会触发下拉刷新。
+const OVERLAY_SELECTOR = '.modal-mask, .gd-mask, .gs-mask, .gp-mask, .cmd-mask, .cp-mask, .iv-mask, .ali-mask, .confirm-mask'
 function pullBlocked() {
   if (overlayOpen.value) return true
-  return !!document.querySelector('.modal-mask, .ali-mask, .confirm-panel')
+  if (document.body.classList.contains('overlay-open')) return true
+  return !!document.querySelector(OVERLAY_SELECTOR)
+}
+// 手指落在可滚动容器里（弹层正文、候选列表）时，这一下是要滚内容，不是下拉刷新。
+// 只靠遮罩类判断不够：列表组件可能没有 mask 类，手势会把它抢走。
+function touchInScroller(target) {
+  let el = target
+  while (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement) {
+    const oy = getComputedStyle(el).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return true
+    el = el.parentElement
+  }
+  return false
 }
 function onPullStart(e) {
   if (pullBusy.value || pullBlocked() || window.scrollY > 0 || e.touches.length !== 1) return
+  if (touchInScroller(e.target)) return
   pullStart = e.touches[0].clientY
 }
 function onPullMove(e) {

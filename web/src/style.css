@@ -30,6 +30,10 @@
 
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; }
+/* 关掉浏览器原生下拉刷新：应用自己有一套「下拉刷新数据」的手势（App.vue），
+   两套叠在一起时，在弹层里往下拖一下就会整页重载。只关纵轴，
+   横轴的侧滑返回手势保持原样。 */
+html, body { overscroll-behavior-y: none; }
 body {
   margin: 0;
   background: var(--bg);
@@ -39,7 +43,14 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
-body.overlay-open { overflow: hidden; }
+/* 任意浮层打开时锁住背景滚动。用 :has 而不是逐个组件 toggle class：
+   详情里再叠单据、分享弹层，多层嵌套时也不会被某一层提前解锁。 */
+body:has(.modal-mask), body:has(.gd-mask), body:has(.gs-mask), body:has(.gp-mask),
+body:has(.cmd-mask), body:has(.cp-mask), body:has(.iv-mask), body:has(.ali-mask),
+body:has(.confirm-mask) { overflow: hidden; }
+/* 浮层内部的滚动不把「到顶后继续下拉」传给页面，避免触发下拉刷新/背景滚动 */
+.modal-body, .gd-body, .cmd-list, .gp-list, .ali-body, .ali-table-wrap,
+.cp-list, .al-list, .bi-queue, .set-sheet { overscroll-behavior-y: contain; }
 button, input, select, textarea { font-family: inherit; font-size: inherit; }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 
