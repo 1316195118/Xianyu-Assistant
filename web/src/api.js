@@ -214,9 +214,10 @@ export const api = {
   },
   groupsByItem(id) { return req('/api/groups/by-item/' + id) },
   // 联单金额总览的分享链接：GET 读当前链接，POST 重新生成，DELETE 停止分享。
-  groupShare() { return req('/api/share/groups') },
-  createGroupShare() { return req('/api/share/groups', { method: 'POST' }) },
-  stopGroupShare() { return req('/api/share/groups', { method: 'DELETE' }) },
+  // 分享挂在联单里：每张联单一条独立链接
+  groupShare(gid) { return req('/api/share/groups?group_id=' + encodeURIComponent(gid)) },
+  createGroupShare(gid) { return req('/api/share/groups', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group_id: gid }) }) },
+  stopGroupShare(gid) { return req('/api/share/groups?group_id=' + encodeURIComponent(gid), { method: 'DELETE' }) },
   autoMergeGroups() {
     return req('/api/groups/auto-merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
   },

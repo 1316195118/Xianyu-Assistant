@@ -103,7 +103,6 @@ watch(() => !!stats.value, async (ok) => {
 }, { immediate: true })
 
 
-const settledIds = ref(new Set())
 let loadSeq = 0
 let lastLoaded = 0
 async function load() {
@@ -114,20 +113,14 @@ async function load() {
   try {
     const scope = allShops.value ? { all: '1' } : {}
     const chartPeriod = period.value
-    const [s, l, t, gs, mt] = await Promise.all([
+    const [s, l, t, mt] = await Promise.all([
       api.stats(scope), api.list({ page: 1, page_size: 6, sort: 'created', order: 'desc' }),
       api.trend({ period: chartPeriod, ...scope }),
-      allShops.value ? Promise.resolve(null) : api.groupsBrief().catch(() => null),
       chartPeriod === 'month' ? null : api.trend({ period: 'month', ...scope }).catch(() => null)
     ])
     if (seq !== loadSeq) return
     stats.value = s; recent.value = l.items; trend.value = t.months || []
     monthlyTrend.value = chartPeriod === 'month' ? trend.value : (mt?.months ?? null)
-    const set = new Set()
-    for (const g of (gs?.items || [])) {
-      if (g.settled_at) for (const id of (g.item_ids || [])) set.add(id)
-    }
-    settledIds.value = set
   } catch (e) { if (seq === loadSeq) error.value = e.message || '加载失败' }
   finally { if (seq === loadSeq) loading.value = false }
 }
@@ -177,9 +170,8 @@ watch(() => props.refreshKey, load)
 watch(allShops, () => { load(); loadTarget() })
 watch(period, () => load())
 
-// 最近记录沿用明细口径：买单 / 卖单（已完结联单内额外显示「完结单」徽标）；
-// 买进价按单据类型取卖价或买价，第二行卖单看「到手价」、买单看「总成本」，不对比利润
-const isSettled = (r) => settledIds.value.has(r.id)
+// 最近记录沿用明细口径：买单 / 卖单；买进价按单据类型取卖价或买价，
+// 第二行卖单看「到手价」、买单看「总成本」，不对比利润
 const rowBuyPrice = (r) => r.kind === 'purchase' ? (r.buy_price || 0) : (r.sell_price || 0)
 // 卖单：到手价 = 卖价 − 运费 − 服务费 − 无忧卖；买单没有到手价，看总成本（买价 + 买运费）
 const rowSubLabel = (r) => (r.has_sell ? '到手' : '成本')
@@ -666,7 +658,6 @@ const chart = computed(() => {
         <div v-for="r in recent" :key="r.id" class="recent-row">
           <span class="badge-stack">
             <span class="badge mini" :class="r.kind === 'purchase' ? 'badge-buy' : 'badge-sell'">{{ r.kind === 'purchase' ? '买单' : '卖单' }}</span>
-            <span v-if="isSettled(r)" class="settled-dot" title="已完结联单内的订单">✓ 已完结</span>
           </span>
           <div class="recent-main">
             <button type="button" class="recent-title cell-ellipsis recent-link" @click="emit('goto-record', r.id)"

@@ -47,48 +47,12 @@ async function settleFromDetail(g) { await toggleSettle(g); detailGroup.value = 
 function editFromDetail(g) { detailGroup.value = null; openEdit(g) }
 async function delFromDetail(g) { detailGroup.value = null; await del(g) }
 
-// ---------- 金额总览：卖出价 / 手续费 / 运费 / 到手价，一张表看完 ----------
-// 口径与联单详情一致：手续费含无忧卖，到手价 = 卖出价 − 手续费 − 运费。
-const sumOpen = ref(false)
-function openSummary() { sumOpen.value = true }
-// 从总览点「详情」：先收起总览，再打开联单详情，避免两层浮层叠在一起
-function openDetailFromSummary(g) { sumOpen.value = false; openDetail(g) }
-
-const sumRows = computed(() =>
-  sortedGroups.value.map((g) => {
-    const st = g.stats || {}
-    const sales = Number(st.sales) || 0
-    const fee = Number(st.fee) || 0
-    const ship = Number(st.shipping) || 0
-    return {
-      id: g.id,
-      title: g.title || '未命名联单',
-      settled: isSettled(g),
-      sales,
-      fee,
-      ship,
-      net: Math.round((sales - fee - ship) * 100) / 100,
-      group: g
-    }
-  }).filter((r) => r.sales > 0 || r.fee > 0 || r.ship > 0)
-)
-const sumTotal = computed(() => {
-  const t = { sales: 0, fee: 0, ship: 0, net: 0 }
-  for (const r of sumRows.value) {
-    t.sales += r.sales; t.fee += r.fee; t.ship += r.ship; t.net += r.net
-  }
-  t.sales = Math.round(t.sales * 100) / 100
-  t.fee = Math.round(t.fee * 100) / 100
-  t.ship = Math.round(t.ship * 100) / 100
-  t.net = Math.round(t.net * 100) / 100
-  return t
-})
-
-// ---------- 分享：给朋友看的只读清单 ----------
+// ---------- 分享：给朋友看的只读清单（挂在联单里，每张联单一条链接） ----------
 const shareOpen = ref(false)
 const shareLoading = ref(false)
 const shareBusy = ref(false)
 const shareErr = ref('')
+const shareGroup = ref(null) // 正在分享的联单
 const shareInfo = ref({ active: false, url: '', expires_at: '', ttl_days: 7 })
 // 内网/本机地址的链接朋友打不开，提前点破，别让人发出去才发现。
 const shareIsPrivate = computed(() => {
@@ -96,12 +60,13 @@ const shareIsPrivate = computed(() => {
   return /^https?:\/\/(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost|\[::1\])/i.test(u)
 })
 
-async function openShare() {
+async function openShare(g) {
+  shareGroup.value = g
   shareOpen.value = true
   shareErr.value = ''
   shareLoading.value = true
   try {
-    shareInfo.value = { ...shareInfo.value, ...(await api.groupShare()) }
+    shareInfo.value = { active: false, url: '', expires_at: '', ttl_days: 7, ...(await api.groupShare(g.id)) }
   } catch (e) {
     shareErr.value = e.message || '读取分享链接失败'
   } finally {
@@ -110,11 +75,11 @@ async function openShare() {
 }
 
 async function createShare() {
-  if (shareBusy.value) return
+  if (shareBusy.value || !shareGroup.value) return
   shareBusy.value = true
   shareErr.value = ''
   try {
-    shareInfo.value = { ...shareInfo.value, ...(await api.createGroupShare()) }
+    shareInfo.value = { ...shareInfo.value, ...(await api.createGroupShare(shareGroup.value.id)) }
     emit('notify', '分享链接已生成，7 天内有效')
   } catch (e) {
     shareErr.value = e.message || '生成分享链接失败'
@@ -133,7 +98,7 @@ async function stopShare() {
   if (!ok) return
   shareBusy.value = true
   try {
-    await api.stopGroupShare()
+    await api.stopGroupShare(shareGroup.value.id)
     shareInfo.value = { ...shareInfo.value, active: false, url: '' }
     emit('notify', '已停止分享')
   } catch (e) {
@@ -232,7 +197,22 @@ function groupRows(g) {
     muted: !it.has_sell && !(it.buy_price || it.unit_cost),
     external: false,
     item: it,                  // 点击这一行直接打开这条记录的详情
-    source: it.source || ''
+    source: it.source || '',
+    // 各自的金额总览：口径与联单合计一致。卖单给卖出价/手续费/运费/到手价，
+    // 买单给买进价/运费；外部单只有一笔金额，不给明细。
+    nums: it.has_sell
+      ? [
+          { label: '卖出价', v: it.sell_price, main: false },
+          { label: '手续费', v: (Number(it.sell_fee) || 0) + (Number(it.sell_wuyou_fee) || 0), main: false },
+          { label: '运费', v: it.sell_shipping, main: false },
+          { label: '到手价', v: it.sell_net || Math.round(((it.sell_price || 0) - (Number(it.sell_fee) || 0) - (Number(it.sell_wuyou_fee) || 0) - (it.sell_shipping || 0)) * 100) / 100, main: true }
+        ]
+      : (it.has_buy
+        ? [
+            { label: '买进价', v: it.buy_price, main: false },
+            { label: '运费', v: it.buy_shipping, main: false }
+          ]
+        : null)
   }))
   for (const e of [...(g.externals || []), ...(g.externals_buy || [])]) {
     rows.push({
@@ -627,10 +607,6 @@ async function toggleSettle(g) {
         </div>
         <div class="hero-actions">
           <button class="btn btn-primary" @click="openCreate"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>新建联单</button>
-          <button class="btn btn-ghost" @click="openSummary">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/><path d="M18 14l3 3-3 3"/></svg>
-            金额总览
-          </button>
           <button class="btn btn-ghost" @click="openMerge">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M8 12h8"/></svg>
             合并建议
@@ -890,10 +866,19 @@ async function toggleSettle(g) {
                 <span v-if="row.source" class="src-dot" :class="'src-' + row.source">{{ row.source }}</span>
                 <span class="cell-ellipsis" :title="row.product">{{ row.product || '未命名' }}</span>
                 <b class="num" :class="{ muted: row.muted }">{{ fmtMoney(row.amount) }}</b>
+                <span v-if="row.nums" class="gc-item-nums">
+                  <span v-for="n in row.nums" :key="n.label">
+                    <i>{{ n.label }}</i><b :class="{ 'is-net': n.main }">{{ fmtMoney(n.v || 0) }}</b>
+                  </span>
+                </span>
               </button>
             </div>
           </div>
           <div class="gd-foot">
+            <button class="btn btn-sm" @click="openShare(detailGroup)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+              分享给朋友
+            </button>
             <button v-if="!isSettled(detailGroup)" class="btn btn-sm btn-danger" @click="delFromDetail(detailGroup)">删除</button>
             <button v-if="!isSettled(detailGroup)" class="btn btn-sm" @click="editFromDetail(detailGroup)">编辑</button>
             <button class="btn btn-sm btn-primary" @click="settleFromDetail(detailGroup)">
@@ -908,60 +893,6 @@ async function toggleSettle(g) {
     <MergeSuggest v-if="mergeOpen" @close="mergeOpen = false" @done="load"
                   @notify="(m, e) => emit('notify', m, e)" />
 
-    <!-- 金额总览：所有联单的卖出价 / 手续费 / 运费 / 到手价集中一屏 -->
-    <Teleport to="body">
-      <div v-if="sumOpen" class="gd-mask gs-mask" @click.self="sumOpen = false">
-        <div class="gd-panel gs-panel" role="dialog" aria-modal="true" aria-labelledby="gs-title">
-          <div class="gd-head">
-            <span class="gc-state open">金额总览</span>
-            <span class="gd-title-block">
-              <span class="gd-title-kicker">卖出价 · 手续费 · 运费 · 到手价</span>
-              <span class="gd-title" id="gs-title">全部联单</span>
-            </span>
-            <button class="icon-btn" aria-label="关闭" @click="sumOpen = false">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-            </button>
-          </div>
-          <div class="gd-body">
-            <div class="gs-total">
-              <div class="gs-total-main"><span>到手合计</span><b class="num">{{ fmtMoney(sumTotal.net) }}</b></div>
-              <div class="gs-total-sub">
-                <span>卖出价 <b class="num">{{ fmtMoney(sumTotal.sales) }}</b></span>
-                <span>手续费 <b class="num">{{ fmtMoney(sumTotal.fee) }}</b></span>
-                <span>运费 <b class="num">{{ fmtMoney(sumTotal.ship) }}</b></span>
-              </div>
-            </div>
-            <div class="gs-list">
-              <article v-for="r in sumRows" :key="r.id" class="gs-row">
-                <div class="gs-row-head">
-                  <b :title="r.title">{{ r.title }}</b>
-                  <span v-if="r.settled" class="gs-tag">已结算</span>
-                  <button type="button" class="link gs-open" @click="openDetailFromSummary(r.group)">详情</button>
-                </div>
-                <div class="gs-nums">
-                  <div><span>卖出价</span><b class="num">{{ fmtMoney(r.sales) }}</b></div>
-                  <div><span>手续费</span><b class="num is-muted">{{ fmtMoney(r.fee) }}</b></div>
-                  <div><span>运费</span><b class="num is-muted">{{ fmtMoney(r.ship) }}</b></div>
-                  <div><span>到手价</span><b class="num is-net">{{ fmtMoney(r.net) }}</b></div>
-                </div>
-              </article>
-              <div v-if="!sumRows.length" class="gs-empty">
-                还没有产生成交金额的联单。卖出并归入联单后，这里会自动汇总。
-              </div>
-            </div>
-            <p class="gs-note">到手价 = 卖出价 − 手续费（含无忧卖）− 运费。</p>
-          </div>
-          <div class="gd-foot">
-            <button class="btn btn-sm" @click="openShare">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
-              分享给朋友
-            </button>
-            <button class="btn btn-sm btn-primary" @click="sumOpen = false">完成</button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
-
     <!-- 分享链接：只读清单，免登录，7 天有效 -->
     <Teleport to="body">
       <div v-if="shareOpen" class="gd-mask gs-mask is-above" @click.self="shareOpen = false">
@@ -970,14 +901,14 @@ async function toggleSettle(g) {
             <span class="gc-state open">分享</span>
             <span class="gd-title-block">
               <span class="gd-title-kicker">朋友点开就能看，不用登录</span>
-              <span class="gd-title" id="gs-share-title">联单成交清单</span>
+              <span class="gd-title" id="gs-share-title">{{ shareGroup?.title || '联单成交清单' }}</span>
             </span>
             <button class="icon-btn" aria-label="关闭" @click="shareOpen = false">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
           </div>
           <div class="gd-body">
-            <p class="gs-hint">链接里是联单名称、成交日期、卖出价、货品成本、手续费、运费、到手价和利润。<b>不含买家昵称和订单号。</b></p>
+            <p class="gs-hint">链接里是<b>这张联单</b>每笔单据的成交日期、卖出价、货品成本、手续费、运费、到手价和利润。<b>不含买家昵称和订单号。</b></p>
             <div v-if="shareLoading" class="gs-loading">正在读取链接…</div>
             <template v-else>
               <div v-if="shareInfo.active" class="gs-link">

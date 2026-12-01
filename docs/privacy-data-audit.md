@@ -17,7 +17,7 @@
 - 寄卖与代采：归属人、商品、金额、垫付、结算流水和备注。入口：`server/extras.go`、`web/src/views/Consign.vue`。
 - 月度目标、运费标签、识别反馈和撤销快照：保存在自建服务 SQLite。入口：`server/settings.go`、`server/extras.go`、`server/undo.go`。
 - 未提交录单草稿与界面偏好（明细排序、列显示）：同时保存在自建服务 SQLite 的 `client_state` 表（权威副本）和浏览器 localStorage（缓存）。入口：`server/clientstate.go`、`web/src/clientState.js`。
-- 联单分享链接：由用户主动生成，`share_links` 表只存令牌、创建时间与到期时间（不存业务数据）。公开页 `/s/<令牌>` 实时从 `link_groups` 读取并渲染，仅输出联单标题、成交日期、卖出价、货品成本、手续费、运费、到手价与利润；不含买家昵称与订单号。默认 7 天有效，可重新生成（旧链接立即失效）或停止分享。对外地址优先取设置页里的「分享链接地址」（`settings.site_origin`），其次 `SITE_ORIGIN` 环境变量，都未配置时按请求推断。入口：`server/share.go`、`server/settings.go`、`web/src/views/Groups.vue`。
+- 联单分享链接：分享挂在每张联单里，由用户在联单详情里主动生成；`share_links` 表只存令牌、所属联单、创建时间与到期时间（不存业务数据）。公开页 `/s/<令牌>` 实时从 `link_groups` / `group_items` 读取并渲染**该联单内每笔成交单据**的成交日期、卖出价、货品成本、手续费、运费、到手价与利润；不含买家昵称、订单号与标注。一条链接只对应一张联单，默认 7 天有效，可重新生成（该联单旧链接立即失效）或停止分享。对外地址优先取设置页里的「分享链接地址」（`settings.site_origin`），其次 `SITE_ORIGIN` 环境变量，都未配置时按请求推断。入口：`server/share.go`、`server/settings.go`、`web/src/views/Groups.vue`。
 
 所有经营数据默认保存在部署者自己的 SQLite 数据库和附件目录中，不上报到项目维护者。
 

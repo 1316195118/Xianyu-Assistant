@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -61,16 +62,43 @@ func TestShareTokenValid(t *testing.T) {
 	}
 }
 
+// 分享挂在联单里：造一张联单并返回 id。
+func createShareTestGroup(t *testing.T, title string) int64 {
+	t.Helper()
+	res, err := db.Exec(`INSERT INTO link_groups(shop_id,title,note,created_at,updated_at) VALUES(?,?,?,?,?)`,
+		1, title, "", nowStr(), nowStr())
+	if err != nil {
+		t.Fatalf("建联单失败: %v", err)
+	}
+	gid, _ := res.LastInsertId()
+	return gid
+}
+
+func addItemToShareGroup(t *testing.T, gid int64, product string, sellPrice float64) {
+	t.Helper()
+	id, err := insertItem(&Item{
+		Product: product, SellPrice: sellPrice, SellTime: "2026-12-03 10:00:00",
+	}, 1, nowStr())
+	if err != nil {
+		t.Fatalf("造单据失败: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO group_items(group_id,item_id) VALUES(?,?)`, gid, id); err != nil {
+		t.Fatalf("挂联单失败: %v", err)
+	}
+}
+
 // 分享链接生命周期：生成 → 读取 → 停止，停止后公开页必须打不开。
+// 链接按联单隔离：换一张联单要用自己的 id 才有链接。
 func TestShareLinkLifecycle(t *testing.T) {
 	h := newExtrasEnv(t)
+	gid := createShareTestGroup(t, "12 月寄卖批次")
 
-	first := doExtrasReq(h, "GET", "/api/share/groups", nil)
+	first := doExtrasReq(h, "GET", "/api/share/groups?group_id="+strconv.FormatInt(gid, 10), nil)
 	if !strings.Contains(first.Body.String(), `"active":false`) {
 		t.Fatalf("初始不应有链接，实际 %s", first.Body.String())
 	}
 
-	created := doExtrasReq(h, "POST", "/api/share/groups", nil)
+	created := doExtrasReq(h, "POST", "/api/share/groups", map[string]interface{}{"group_id": gid})
 	if created.Code != 200 {
 		t.Fatalf("生成链接应 200，实际 %d：%s", created.Code, created.Body.String())
 	}
@@ -90,7 +118,7 @@ func TestShareLinkLifecycle(t *testing.T) {
 	}
 
 	// 重新生成：旧令牌立即失效
-	created2 := doExtrasReq(h, "POST", "/api/share/groups", nil)
+	created2 := doExtrasReq(h, "POST", "/api/share/groups", map[string]interface{}{"group_id": gid})
 	token2 := shareTokenFromBody(t, created2.Body.Bytes())
 	if token2 == token || token2 == "" {
 		t.Fatalf("重新生成应换新令牌")
@@ -102,13 +130,51 @@ func TestShareLinkLifecycle(t *testing.T) {
 	}
 
 	// 停止分享
-	if w := doExtrasReq(h, "DELETE", "/api/share/groups", nil); w.Code != 200 {
+	if w := doExtrasReq(h, "DELETE", "/api/share/groups?group_id="+strconv.FormatInt(gid, 10), nil); w.Code != 200 {
 		t.Fatalf("停止分享应 200，实际 %d", w.Code)
 	}
 	gone := httptest.NewRecorder()
 	handleSharePage(gone, httptest.NewRequest("GET", "/s/"+token2, nil))
 	if gone.Code != http.StatusGone {
 		t.Fatalf("停止后应 410，实际 %d", gone.Code)
+	}
+}
+
+// 没有联单就没有分享：缺 id 400，别人的联单 404，不能凭空生成全店链接。
+func TestShareRequiresGroup(t *testing.T) {
+	h := newExtrasEnv(t)
+	if w := doExtrasReq(h, "POST", "/api/share/groups", map[string]interface{}{}); w.Code != 400 {
+		t.Fatalf("缺 group_id 应 400，实际 %d：%s", w.Code, w.Body.String())
+	}
+	if w := doExtrasReq(h, "POST", "/api/share/groups", map[string]interface{}{"group_id": 99999}); w.Code != 404 {
+		t.Fatalf("不存在的联单应 404，实际 %d", w.Code)
+	}
+	if w := doExtrasReq(h, "GET", "/api/share/groups", nil); w.Code != 400 {
+		t.Fatalf("GET 缺 group_id 应 400，实际 %d", w.Code)
+	}
+}
+
+// 每张联单的分享页只列自己的单据，换了 id 生成别的链接也串不到一起。
+func TestSharePerGroupIsolation(t *testing.T) {
+	h := newExtrasEnv(t)
+	gidA := createShareTestGroup(t, "客厅那批")
+	gidB := createShareTestGroup(t, "卧室那批")
+	addItemToShareGroup(t, gidA, "客厅音箱", 500)
+	addItemToShareGroup(t, gidB, "卧室台灯", 300)
+
+	created := doExtrasReq(h, "POST", "/api/share/groups", map[string]interface{}{"group_id": gidA})
+	token := shareTokenFromBody(t, created.Body.Bytes())
+	page := httptest.NewRecorder()
+	handleSharePage(page, httptest.NewRequest("GET", "/s/"+token, nil))
+	html := page.Body.String()
+	if !strings.Contains(html, "客厅音箱") || !strings.Contains(html, "¥500.00") {
+		t.Fatalf("分享页应含本联单单据：%s", html[:min(len(html), 400)])
+	}
+	if strings.Contains(html, "卧室台灯") || strings.Contains(html, "¥300.00") {
+		t.Fatalf("分享页不应出现别的联单的单据")
+	}
+	if !strings.Contains(html, "客厅那批") {
+		t.Fatalf("分享页应带联单名")
 	}
 }
 
@@ -150,7 +216,7 @@ func TestShareHTMLRendersMoneyFields(t *testing.T) {
 		{Title: "李四 · 12 月寄卖批次", Date: "2026-12-06", Sales: 1394.5, Goods: 900, Fee: 13.95, Ship: 18, Net: 1362.55, Profit: 462.55},
 	}
 	w := httptest.NewRecorder()
-	writeShareHTML(w, rows, "2026-12-08 16:52:58")
+	writeShareHTML(w, "共 2 张联单", "还没有已成交的联单", rows, "2026-12-08 16:52:58")
 	html := w.Body.String()
 
 	for _, want := range []string{

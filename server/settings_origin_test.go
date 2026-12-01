@@ -108,7 +108,8 @@ func TestShareURLUsesConfiguredOrigin(t *testing.T) {
 		t.Fatalf("保存对外地址失败: %s", w.Body.String())
 	}
 
-	created := doExtrasReq(h, "POST", "/api/share/groups", nil)
+	gid := createShareTestGroup(t, "12 月寄卖批次")
+	created := doExtrasReq(h, "POST", "/api/share/groups", map[string]interface{}{"group_id": gid})
 	token := shareTokenFromBody(t, created.Body.Bytes())
 	if token == "" {
 		t.Fatalf("生成结果缺少链接：%s", created.Body.String())

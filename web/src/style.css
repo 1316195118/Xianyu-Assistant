@@ -1703,7 +1703,28 @@ html[data-theme="dark"] .chart-tip { background: var(--surface-2); }
 .gc-metrics b { font-size: calc(13px * var(--fs-scale)); font-weight: 700; }
 .gc-note { font-size: var(--fs-xs); margin-top: 10px; line-height: 1.5; }
 .gc-items { margin-top: 12px; display: flex; flex-direction: column; gap: 2px; }
-.gc-item { display: flex; align-items: center; gap: 7px; font-size: calc(12px * var(--fs-scale)); padding: 4px 0; }
+.gc-item { display: flex; align-items: center; gap: 7px; font-size: calc(12px * var(--fs-scale)); padding: 4px 0; flex-wrap: wrap; }
+.gc-item-nums {
+  flex: 1 0 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px 12px; margin: 3px 0 2px;
+  /* 缩进对齐商品名（badge 52 + gap 7）：用 padding 而不是 margin，
+     否则 flex-basis:100% 再加上外边距会整体右溢、最后一列被面板裁掉 */
+  padding: 5px 0 0 59px; border-top: 1px dashed var(--border);
+}
+.gc-item-nums > span { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.gc-item-nums i {
+  flex: 0 0 auto; font-style: normal; font-size: calc(10.5px * var(--fs-scale)); color: var(--text-3);
+}
+.gc-item-nums b {
+  margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  font-size: calc(11.5px * var(--fs-scale)); font-weight: 600; color: var(--text-2);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.gc-item-nums b.is-net { color: var(--text); font-weight: 750; }
+/* 窄屏四列放不下：两列两行，金额仍然右对齐 */
+@media (max-width: 560px) {
+  .gc-item-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-left: 0; gap: 3px 14px; }
+}
 /* 三种标签（买单 / 卖单 / 外部卖出）字数不同，不定宽会让商品名各起一行各一个位置。
    统一 52px 居中，商品名和右侧金额才对得上同一条竖线。 */
 .gc-item .badge.mini {
@@ -6733,59 +6754,11 @@ html[data-theme="dark"] .gd-rows .gc-item.gc-item-ext > .num { color: #eccb6b; }
 
 /* ---------- 联单金额总览 / 分享链接 ---------- */
 /* 复用详情面板的遮罩与外壳，只把宽度放开，并单独提层：
-   分享弹层可能压在总览之上，总览又可能压在联单详情之上。 */
+   分享弹层从联单详情里打开，必须压在详情之上。 */
 .gs-mask { z-index: 132; }
 .gs-mask.is-above { z-index: 150; }
 .gs-panel { width: min(720px, 100%); }
 .gs-panel.is-narrow { width: min(520px, 100%); }
-
-.gs-total {
-  padding: 13px 14px; border-radius: 12px;
-  background: var(--brand-soft); border: 1px solid #f2e0a8;
-}
-.gs-total-main { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.gs-total-main span { font-size: calc(12.5px * var(--fs-scale)); font-weight: 600; color: var(--brand-ink); }
-.gs-total-main b {
-  font-size: calc(24px * var(--fs-scale)); font-weight: 800; color: #a5391f;
-  letter-spacing: -.01em; font-variant-numeric: tabular-nums;
-}
-.gs-total-sub {
-  display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px;
-  font-size: calc(11.5px * var(--fs-scale)); color: #7a5c14;
-}
-.gs-total-sub b { font-weight: 700; font-variant-numeric: tabular-nums; }
-
-.gs-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.gs-row {
-  border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
-  background: var(--surface);
-}
-.gs-row-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.gs-row-head b {
-  font-size: calc(13.5px * var(--fs-scale)); font-weight: 650; color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
-}
-.gs-tag {
-  flex: 0 0 auto; font-size: calc(10.5px * var(--fs-scale)); font-weight: 700;
-  color: var(--down); background: var(--down-soft); border: 1px solid #cdeade;
-  border-radius: 6px; padding: 1px 5px;
-}
-.gs-open { margin-left: auto; flex: 0 0 auto; font-size: calc(11.5px * var(--fs-scale)); }
-.gs-nums {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px 10px; margin-top: 9px;
-}
-.gs-nums > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.gs-nums span { font-size: calc(10.5px * var(--fs-scale)); color: var(--text-3); }
-.gs-nums b { font-size: calc(13px * var(--fs-scale)); font-weight: 700; color: var(--text); white-space: nowrap; }
-.gs-nums b.is-muted { color: var(--text-2); font-weight: 600; }
-.gs-nums b.is-net { color: var(--up); font-weight: 800; }
-.gs-note { margin: 10px 0 0; font-size: calc(11px * var(--fs-scale)); color: var(--text-3); }
-.gs-empty {
-  padding: 22px 14px; text-align: center; color: var(--text-3);
-  font-size: calc(12.5px * var(--fs-scale)); border: 1px dashed var(--border-strong);
-  border-radius: 12px;
-}
 
 .gs-hint { margin: 0 0 12px; font-size: calc(12.5px * var(--fs-scale)); line-height: 1.7; color: var(--text-2); }
 .gs-hint b { color: var(--text); }
@@ -6812,8 +6785,6 @@ html[data-theme="dark"] .gd-rows .gc-item.gc-item-ext > .num { color: #eccb6b; }
 
 @media (max-width: 600px) {
   .gs-panel { width: 100%; }
-  .gs-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gs-total-main b { font-size: calc(22px * var(--fs-scale)); }
   .gs-link { flex-wrap: wrap; }
   .gs-link .btn { flex: 1 1 100%; }
 }

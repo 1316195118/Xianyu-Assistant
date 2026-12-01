@@ -1,6 +1,6 @@
 package main
 
-// 联单金额总览的对外分享。
+// 联单金额总览的对外分享：分享挂在联单里，每张联单一条独立链接。
 //
 // 设计取舍：
 //   - 只暴露金额口径：联单标题 / 成交日期 / 卖出价 / 货品成本 / 手续费 / 运费 /
@@ -32,6 +32,7 @@ func createShareTable() error {
 CREATE TABLE IF NOT EXISTS share_links (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   shop_id    INTEGER NOT NULL,
+  group_id   INTEGER NOT NULL DEFAULT 0,  -- 分享挂在联单里；0=历史遗留的全店分享
   token      TEXT    NOT NULL UNIQUE,
   created_at TEXT    NOT NULL,
   expires_at TEXT    NOT NULL
@@ -39,8 +40,16 @@ CREATE TABLE IF NOT EXISTS share_links (
 	if err != nil {
 		return err
 	}
-	// 一个店铺只保留一条分享链接：重新生成时先删旧记录，旧链接立即失效。
-	_, err = db.Exec(`CREATE INDEX IF NOT EXISTS idx_share_links_shop ON share_links(shop_id)`)
+	// v1.2.9.2 的表没有 group_id 列，幂等补上（SQLite 不支持 ADD COLUMN IF NOT EXISTS）。
+	var n int
+	db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('share_links') WHERE name='group_id'").Scan(&n)
+	if n == 0 {
+		if _, err := db.Exec(`ALTER TABLE share_links ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	// 一张联单只保留一条分享链接：重新生成时先删旧记录，旧链接立即失效。
+	_, err = db.Exec(`CREATE INDEX IF NOT EXISTS idx_share_links_shop_group ON share_links(shop_id, group_id)`)
 	return err
 }
 
@@ -66,9 +75,9 @@ func validShareToken(t string) bool {
 	return true
 }
 
-// 当前店铺有效的分享链接；没有则返回空。
-func currentShareLink(sid int64) (token, createdAt, expiresAt string, ok bool) {
-	row := db.QueryRow(`SELECT token, created_at, expires_at FROM share_links WHERE shop_id=?`, sid)
+// 某张联单当前有效的分享链接；没有则返回空。
+func currentShareLink(sid, gid int64) (token, createdAt, expiresAt string, ok bool) {
+	row := db.QueryRow(`SELECT token, created_at, expires_at FROM share_links WHERE shop_id=? AND group_id=?`, sid, gid)
 	if err := row.Scan(&token, &createdAt, &expiresAt); err != nil {
 		return "", "", "", false
 	}
@@ -86,18 +95,22 @@ func shareExpired(expiresAt string) bool {
 	return time.Now().After(t)
 }
 
-// handleShareGroups：登录态下管理分享链接。
+// handleShareGroups：登录态下管理某张联单的分享链接。
 //
-//	GET    读取当前链接（含完整 URL）
-//	POST   生成新链接（旧链接立刻失效）
-//	DELETE 停止分享
+//	GET    ?group_id= 读取该联单当前链接（含完整 URL）
+//	POST   {group_id} 生成新链接（该联单旧链接立刻失效）
+//	DELETE ?group_id= 停止分享
 func handleShareGroups(w http.ResponseWriter, r *http.Request) {
 	sid := shopID(r)
 	switch r.Method {
 	case "GET":
-		token, created, expires, ok := currentShareLink(sid)
-		out := map[string]interface{}{"active": ok}
-		if ok {
+		gid, ok := shareGroupID(w, r, sid, r.URL.Query().Get("group_id"))
+		if !ok {
+			return
+		}
+		token, created, expires, active := currentShareLink(sid, gid)
+		out := map[string]interface{}{"active": active, "group_id": gid}
+		if active {
 			out["url"] = shareURL(r, token)
 			out["created_at"] = created
 			out["expires_at"] = expires
@@ -105,6 +118,16 @@ func handleShareGroups(w http.ResponseWriter, r *http.Request) {
 		out["ttl_days"] = int(shareLinkTTL.Hours() / 24)
 		writeJSON(w, out)
 	case "POST":
+		var in struct {
+			GroupID int64 `json:"group_id"`
+		}
+		if !decodeJSONBody(w, r, &in, 512) {
+			return
+		}
+		gid, ok := shareGroupID(w, r, sid, strconv.FormatInt(in.GroupID, 10))
+		if !ok {
+			return
+		}
 		token, err := newShareToken()
 		if err != nil {
 			writeServerError(w, "生成分享链接", err)
@@ -112,26 +135,31 @@ func handleShareGroups(w http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now()
 		// 先删旧再插新：SQLite 单文件，这里无需事务也不会出现半条记录
-		if _, err := db.Exec(`DELETE FROM share_links WHERE shop_id=?`, sid); err != nil {
+		if _, err := db.Exec(`DELETE FROM share_links WHERE shop_id=? AND group_id=?`, sid, gid); err != nil {
 			writeServerError(w, "重置分享链接", err)
 			return
 		}
 		if _, err := db.Exec(
-			`INSERT INTO share_links(shop_id, token, created_at, expires_at) VALUES(?,?,?,?)`,
-			sid, token, now.Format("2006-01-02 15:04:05"), now.Add(shareLinkTTL).Format("2006-01-02 15:04:05"),
+			`INSERT INTO share_links(shop_id, group_id, token, created_at, expires_at) VALUES(?,?,?,?,?)`,
+			sid, gid, token, now.Format("2006-01-02 15:04:05"), now.Add(shareLinkTTL).Format("2006-01-02 15:04:05"),
 		); err != nil {
 			writeServerError(w, "保存分享链接", err)
 			return
 		}
 		writeJSON(w, map[string]interface{}{
 			"active":     true,
+			"group_id":   gid,
 			"url":        shareURL(r, token),
 			"created_at": now.Format("2006-01-02 15:04:05"),
 			"expires_at": now.Add(shareLinkTTL).Format("2006-01-02 15:04:05"),
 			"ttl_days":   int(shareLinkTTL.Hours() / 24),
 		})
 	case "DELETE":
-		if _, err := db.Exec(`DELETE FROM share_links WHERE shop_id=?`, sid); err != nil {
+		gid, ok := shareGroupID(w, r, sid, r.URL.Query().Get("group_id"))
+		if !ok {
+			return
+		}
+		if _, err := db.Exec(`DELETE FROM share_links WHERE shop_id=? AND group_id=?`, sid, gid); err != nil {
 			writeServerError(w, "停止分享", err)
 			return
 		}
@@ -139,6 +167,22 @@ func handleShareGroups(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, 405, "method not allowed")
 	}
+}
+
+// shareGroupID 校验联单归属：必须是本店铺的联单，否则拒绝。
+// 分享挂在联单里，没有联单就没有分享。
+func shareGroupID(w http.ResponseWriter, r *http.Request, sid int64, raw string) (int64, bool) {
+	gid, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || gid <= 0 {
+		writeError(w, 400, "缺少有效的联单 id")
+		return 0, false
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM link_groups WHERE id=? AND shop_id=?`, gid, sid).Scan(&n); err != nil || n == 0 {
+		writeError(w, 404, "联单不存在")
+		return 0, false
+	}
+	return gid, true
 }
 
 // shareURL 用真实对外地址拼链接：反代部署下由 SITE_ORIGIN 决定，
@@ -161,7 +205,7 @@ type shareRow struct {
 	Settled bool
 }
 
-// groupShareRows 读取某店铺全部联单的成交金额。只读，不写任何状态。
+// groupShareRows 读取某店铺全部联单的成交金额（历史遗留的全店分享，group_id=0 的旧链接）。
 func groupShareRows(sid int64) []shareRow {
 	rows, err := db.Query(`SELECT id, title, settled_at, created_at FROM link_groups WHERE shop_id=? ORDER BY id DESC`, sid)
 	if err != nil {
@@ -206,6 +250,98 @@ func groupShareRows(sid int64) []shareRow {
 	return out
 }
 
+// groupShareRowsForGroup 分享挂在联单里：列出这一张联单内每笔成交单据各自的金额。
+//
+// 口径与联单详情一致：
+//
+//	卖出价 = sell_price（未扣费）
+//	货品成本 = 完整记录取买价；卖单取分摊成本（自己填了成本用填的，标了无成本为 0）
+//	手续费 = 软件服务费 + 无忧卖
+//	运费 = 卖运费（完整记录再加上买运费）
+//	到手价 = sell_net（服务端落库口径）
+//	利润 = 到手价 − 货品成本
+//
+// 只读，不写任何状态。外部卖单（只存在于本联单的外部成交）也进来，
+// 它们没有平台服务费与运费，利润按整单金额全额计；外部买进是成本侧，
+// 不是成交，不进清单——朋友看的是「卖了多少钱、赚了多少」。
+func groupShareRowsForGroup(sid, gid int64) ([]shareRow, string, bool) {
+	var g LinkGroup
+	if err := db.QueryRow(`SELECT id, title, settled_at, created_at FROM link_groups WHERE id=? AND shop_id=?`, gid, sid).
+		Scan(&g.ID, &g.Title, &g.SettledAt, &g.CreatedAt); err != nil {
+		return nil, "", false
+	}
+	items, _, err := loadGroupItems(gid, sid)
+	if err != nil {
+		return nil, "", false
+	}
+	alloc := groupAllocForItems(items)
+	out := make([]shareRow, 0, len(items))
+	for i := range items {
+		it := &items[i]
+		if !it.HasSell || it.DiscardedAt != "" {
+			continue // 只展示成交；弃单不进
+		}
+		var goods float64
+		ship := it.SellShipping
+		if it.Kind == "standalone" {
+			// 完整记录：买 / 卖两侧都在一条里，成本就是买价
+			goods = it.BuyPrice
+			ship += it.BuyShipping
+		} else if !it.CostFree {
+			qty := it.Quantity
+			if qty < 1 {
+				qty = 1
+			}
+			if it.UnitCost > 0 {
+				goods = round2(it.UnitCost * float64(qty))
+			} else if unit, ok := alloc[it.ID]; ok {
+				goods = round2(unit * float64(qty))
+			}
+		}
+		fee := it.SellFee + it.SellWuyouFee
+		net := it.SellNet
+		if net == 0 {
+			net = round2(it.SellPrice - fee - ship)
+		}
+		date := it.SellTime
+		if date == "" {
+			date = g.CreatedAt
+		}
+		out = append(out, shareRow{
+			Title:   it.Product,
+			Date:    shortDate(date),
+			Sales:   it.SellPrice,
+			Goods:   goods,
+			Fee:     fee,
+			Ship:    ship,
+			Net:     net,
+			Profit:  round2(net - goods),
+			Settled: it.SettledAt != "" || g.SettledAt != "",
+		})
+	}
+	for _, e := range loadGroupExternals(gid, sid) {
+		if e.Kind != "sell" || e.Amount == 0 {
+			continue
+		}
+		date := e.Time
+		if date == "" {
+			date = g.CreatedAt
+		}
+		out = append(out, shareRow{
+			Title:   e.Product,
+			Date:    shortDate(date),
+			Sales:   e.Amount,
+			Goods:   0,
+			Fee:     0,
+			Ship:    0,
+			Net:     e.Amount,
+			Profit:  e.Amount,
+			Settled: g.SettledAt != "",
+		})
+	}
+	return out, g.Title, true
+}
+
 func shortDate(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) >= 10 {
@@ -227,9 +363,9 @@ func handleSharePage(w http.ResponseWriter, r *http.Request) {
 		shareGone(w, "链接不完整", "请向分享者索要完整链接。")
 		return
 	}
-	var sid int64
+	var sid, gid int64
 	var expiresAt string
-	if err := db.QueryRow(`SELECT shop_id, expires_at FROM share_links WHERE token=?`, token).Scan(&sid, &expiresAt); err != nil {
+	if err := db.QueryRow(`SELECT shop_id, group_id, expires_at FROM share_links WHERE token=?`, token).Scan(&sid, &gid, &expiresAt); err != nil {
 		shareGone(w, "链接已失效", "分享者可能已经停止分享，或重新生成过链接。")
 		return
 	}
@@ -238,10 +374,21 @@ func handleSharePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows := groupShareRows(sid)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	writeShareHTML(w, rows, expiresAt)
+	if gid > 0 {
+		// 分享挂在联单里：页面列的是这张联单内每笔单据各自的金额
+		rows, title, ok := groupShareRowsForGroup(sid, gid)
+		if !ok {
+			shareGone(w, "联单不存在", "这张联单可能已被删除。")
+			return
+		}
+		countLabel := fmt.Sprintf("联单「%s」· 共 %d 笔成交", title, len(rows))
+		writeShareHTML(w, countLabel, "这张联单还没有已成交的单据", rows, expiresAt)
+		return
+	}
+	rows := groupShareRows(sid)
+	writeShareHTML(w, fmt.Sprintf("共 %d 张联单", len(rows)), "还没有已成交的联单", rows, expiresAt)
 }
 
 func shareGone(w http.ResponseWriter, title, desc string) {
@@ -294,7 +441,7 @@ func profitRateText(sales, profit float64) string {
 	return strconv.FormatFloat(math.Round(profit/sales*1000)/10, 'f', 1, 64) + "%"
 }
 
-func writeShareHTML(w http.ResponseWriter, rows []shareRow, expiresAt string) {
+func writeShareHTML(w http.ResponseWriter, countLabel, emptyText string, rows []shareRow, expiresAt string) {
 	var totalSales, totalGoods, totalFee, totalShip, totalNet, totalProfit float64
 	var items strings.Builder
 	for _, row := range rows {
@@ -320,7 +467,7 @@ func writeShareHTML(w http.ResponseWriter, rows []shareRow, expiresAt string) {
 		items.WriteString(`</div></article>`)
 	}
 	if len(rows) == 0 {
-		items.WriteString(`<div class="empty"><div class="empty-ico">📄</div><h1>还没有已成交的联单</h1><p>分享者录入成交后，这里会自动出现。</p></div>`)
+		items.WriteString(`<div class="empty"><div class="empty-ico">📄</div><h1>` + html.EscapeString(emptyText) + `</h1><p>分享者录入成交后，这里会自动出现。</p></div>`)
 	}
 
 	rate := profitRateText(totalSales, totalProfit)
@@ -346,11 +493,11 @@ func writeShareHTML(w http.ResponseWriter, rows []shareRow, expiresAt string) {
       <div class="total-sub"><span>卖出 %s</span><span>货品成本 %s</span><span>手续费 %s</span><span>运费 %s</span></div>
       <div class="total-profit"><span>利润合计</span><b class="%s">%s</b>%s</div>
     </div>
-    <p class="count">共 %d 张联单</p>
+    <p class="count">%s</p>
   </header>
   <section class="list">%s</section>
   <footer class="foot">
-    <p>金额取自联单实际成交与进货成本，不含买家信息。</p>
+    <p>金额取自实际成交与进货成本，不含买家信息。</p>
     <p>链接有效期至 %s · 由鱼助手生成</p>
   </footer>
 </main>
@@ -358,7 +505,7 @@ func writeShareHTML(w http.ResponseWriter, rows []shareRow, expiresAt string) {
 		shareCSS,
 		money(totalNet), money(totalSales), money(totalGoods), money(totalFee), money(totalShip),
 		profitTone(totalProfit), money(totalProfit), rateHTML,
-		len(rows), items.String(),
+		html.EscapeString(countLabel), items.String(),
 		html.EscapeString(expiresAt[:min(len(expiresAt), 16)]),
 	)
 }
