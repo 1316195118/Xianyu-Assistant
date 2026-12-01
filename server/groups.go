@@ -34,6 +34,9 @@ type GroupStats struct {
 	UnsoldCost float64 `json:"unsold_cost"` // 尚未卖出部分的买进占用
 }
 
+// 列表卡片只需要少量单据做预览；再多就是浪费流量。
+const constListPreviewItems = 6
+
 type LinkGroup struct {
 	ID        int64           `json:"id"`
 	Title     string          `json:"title"`
@@ -45,6 +48,10 @@ type LinkGroup struct {
 	Items     []Item          `json:"items"`
 	Externals []GroupExternal `json:"externals"` // 只属于本联单的外部买入 / 卖出，不进明细
 	Stats     GroupStats      `json:"stats"`
+	// 列表瘦身模式（?lite=1）：items 只回前几条供卡片预览，
+	// 详细单据进详情时再按 id 拉全量，避免上百张联单一次传几 MB。
+	ItemsTotal     int  `json:"items_total,omitempty"`
+	ItemsTruncated bool `json:"items_truncated,omitempty"`
 }
 
 func createGroupTables() error {
@@ -276,10 +283,18 @@ func handleGroups(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]interface{}{"items": out, "brief": true})
 			return
 		}
+		lite := r.URL.Query().Get("lite") == "1"
 		for i := range out {
 			hydrateGroup(&out[i], shopID(r))
+			if lite {
+				out[i].ItemsTotal = len(out[i].Items)
+				if constListPreviewItems < len(out[i].Items) {
+					out[i].Items = out[i].Items[:constListPreviewItems]
+					out[i].ItemsTruncated = true
+				}
+			}
 		}
-		writeJSON(w, map[string]interface{}{"items": out})
+		writeJSON(w, map[string]interface{}{"items": out, "lite": lite})
 	case "POST":
 		var in struct {
 			Title     string          `json:"title"`

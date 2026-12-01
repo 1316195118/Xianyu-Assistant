@@ -1,13 +1,17 @@
 package main
 
 import (
+	"archive/zip"
+	"database/sql"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,6 +25,14 @@ func backupDir() string {
 		dbPath = "xianyu.db"
 	}
 	return filepath.Join(filepath.Dir(dbPath), "backups")
+}
+
+// dbFilePath 当前数据库文件位置（恢复备份时覆盖它）。
+func dbFilePath() string {
+	if p := os.Getenv("DB_PATH"); p != "" {
+		return p
+	}
+	return "xianyu.db"
 }
 
 func backupEnabled() bool { return getSetting("backup_enabled") == "1" }
@@ -47,20 +59,97 @@ func backupKeep() int {
 	return n
 }
 
-// createBackup 用 SQLite 的 VACUUM INTO 生成一致性快照（不锁库、不中断服务）
+// addFileToZip 把单个文件写进 zip。图片已压缩过，store=true 直接存档不再压，
+// 免得 CPU 白花还压不小；数据库用 Deflate 能省一半以上体积。
+func addFileToZip(zw *zip.Writer, name, path string, store bool) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	hdr, err := zip.FileInfoHeader(info)
+	if err != nil {
+		return err
+	}
+	hdr.Name = name
+	if store {
+		hdr.Method = zip.Store
+	} else {
+		hdr.Method = zip.Deflate
+	}
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, f)
+	return err
+}
+
+// createBackup 生成「数据库 + 附件」的完整备份包。
+//
+// 以前只导出 .db：订单截图在 attachments/ 里，换机或磁盘故障后库里只剩文件名，
+// 图片全丢。现在打成一个 zip：xianyu-<时间>-<tag>.zip，内含 xianyu.db 与 attachments/。
+// 数据库仍用 VACUUM INTO 取一致性快照（不锁库、不中断服务）。
 func createBackup(tag string) (string, error) {
 	dir := backupDir()
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("xianyu-%s-%s.db", time.Now().Format("20060102-150405"), tag)
+	stamp := time.Now().Format("20060102-150405")
+	name := fmt.Sprintf("xianyu-%s-%s.zip", stamp, tag)
 	path := filepath.Join(dir, name)
-	if _, err := os.Stat(path); err == nil {
-		os.Remove(path) // 同秒重名，覆盖
+	_ = os.Remove(path) // 同秒重名覆盖
+
+	tmp, err := os.CreateTemp(dir, ".vacuum-*.db")
+	if err != nil {
+		return "", err
 	}
+	tmpDB := tmp.Name()
+	tmp.Close()
+	os.Remove(tmpDB) // VACUUM INTO 要求目标文件不存在
+	defer os.Remove(tmpDB)
+
 	// VACUUM INTO 不支持绑定参数，路径由本函数生成，转义单引号即可
-	escaped := strings.ReplaceAll(path, "'", "''")
+	escaped := strings.ReplaceAll(tmpDB, "'", "''")
 	if _, err := db.Exec("VACUUM INTO '" + escaped + "'"); err != nil {
+		return "", err
+	}
+
+	out, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	zw := zip.NewWriter(out)
+	fail := func(e error) (string, error) {
+		zw.Close()
+		out.Close()
+		os.Remove(path)
+		return "", e
+	}
+	if err := addFileToZip(zw, "xianyu.db", tmpDB, false); err != nil {
+		return fail(err)
+	}
+	// 附件逐个塞进 attachments/；单个文件失败不阻断整包（与预缓存容错一致）
+	if entries, e := os.ReadDir(attachmentsDir()); e == nil {
+		for _, ent := range entries {
+			if ent.IsDir() {
+				continue
+			}
+			_ = addFileToZip(zw, "attachments/"+ent.Name(),
+				filepath.Join(attachmentsDir(), ent.Name()), true)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		out.Close()
+		os.Remove(path)
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(path)
 		return "", err
 	}
 	setSetting("backup_last", time.Now().Format("2006-01-02 15:04:05"))
@@ -72,6 +161,7 @@ type BackupFile struct {
 	Name    string `json:"name"`
 	Size    int64  `json:"size"`
 	Created string `json:"created"`
+	Kind    string `json:"kind"` // zip=完整包（库+附件），db=旧版仅数据库
 }
 
 func listBackupFiles() []BackupFile {
@@ -82,7 +172,16 @@ func listBackupFiles() []BackupFile {
 	}
 	out := []BackupFile{}
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), "xianyu-") || !strings.HasSuffix(e.Name(), ".db") {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "xianyu-") {
+			continue
+		}
+		kind := ""
+		switch {
+		case strings.HasSuffix(e.Name(), ".zip"):
+			kind = "zip"
+		case strings.HasSuffix(e.Name(), ".db"):
+			kind = "db"
+		default:
 			continue
 		}
 		info, err := e.Info()
@@ -90,7 +189,7 @@ func listBackupFiles() []BackupFile {
 			continue
 		}
 		out = append(out, BackupFile{
-			Name: e.Name(), Size: info.Size(),
+			Name: e.Name(), Size: info.Size(), Kind: kind,
 			Created: info.ModTime().Format("2006-01-02 15:04:05"),
 		})
 	}
@@ -180,8 +279,10 @@ func handleBackups(w http.ResponseWriter, r *http.Request) {
 // validBackupName 校验备份文件名：前缀/后缀固定且不含路径分隔符，防目录穿越。
 // 删除接口与撤销恢复写回共用同一份校验。
 func validBackupName(name string) bool {
-	return name != "" && !strings.ContainsAny(name, `/\`) &&
-		strings.HasPrefix(name, "xianyu-") && strings.HasSuffix(name, ".db")
+	if name == "" || strings.ContainsAny(name, `/\`) || !strings.HasPrefix(name, "xianyu-") {
+		return false
+	}
+	return strings.HasSuffix(name, ".db") || strings.HasSuffix(name, ".zip")
 }
 
 // handleBackupFile 下载 / 删除单个备份。文件名做严格校验，防目录穿越。
@@ -216,4 +317,235 @@ func handleBackupFile(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, 405, "method not allowed")
 	}
+}
+
+// ---------- 恢复 ----------
+
+// restoreBusy 同一时刻只允许一个恢复：恢复会关闭并重开数据库连接。
+var restoreBusy atomic.Bool
+
+// extractBackup 把备份包解到临时目录，返回其中的数据库文件与附件目录。
+// 老格式 .db 直接返回自身路径，没有附件目录。
+func extractBackup(path, dstDir string) (dbFile, attDir string, err error) {
+	if strings.HasSuffix(path, ".db") {
+		return path, "", nil
+	}
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return "", "", err
+	}
+	defer zr.Close()
+	attDir = filepath.Join(dstDir, "attachments")
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		name := f.Name
+		var target string
+		switch {
+		case name == "xianyu.db":
+			target = filepath.Join(dstDir, "xianyu.db")
+		case strings.HasPrefix(name, "attachments/"):
+			// 只取 basename：备份包由我们自己生成，仍然防一手 ../ 穿越
+			base := filepath.Base(name)
+			if base == "" || base == "." || base == ".." {
+				continue
+			}
+			os.MkdirAll(attDir, 0755)
+			target = filepath.Join(attDir, base)
+		default:
+			continue
+		}
+		rc, e := f.Open()
+		if e != nil {
+			return "", "", e
+		}
+		out, e := os.Create(target)
+		if e != nil {
+			rc.Close()
+			return "", "", e
+		}
+		_, e = io.Copy(out, rc)
+		out.Close()
+		rc.Close()
+		if e != nil {
+			return "", "", e
+		}
+	}
+	if dbFile = filepath.Join(dstDir, "xianyu.db"); !fileExists(dbFile) {
+		return "", "", fmt.Errorf("备份包里没有数据库文件")
+	}
+	if !dirHasFiles(attDir) {
+		attDir = ""
+	}
+	return dbFile, attDir, nil
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
+func dirHasFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err == nil && len(entries) > 0
+}
+
+// openSQLiteReadOnly 以只读方式打开一个数据库文件，用于校验备份内容。
+func openSQLiteReadOnly(path string) (*sql.DB, error) {
+	d, err := sql.Open("sqlite", path+"?_pragma=query_only(1)&_pragma=busy_timeout(3000)")
+	if err != nil {
+		return nil, err
+	}
+	d.SetMaxOpenConns(1)
+	if err := d.Ping(); err != nil {
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// validateBackupDB 只读打开候选数据库，确认它是本应用的库而不是随便一个文件。
+func validateBackupDB(path string) error {
+	d, err := openSQLiteReadOnly(path)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	var n int
+	if err := d.QueryRow("SELECT COUNT(*) FROM items").Scan(&n); err != nil {
+		return fmt.Errorf("备份里的数据库结构不可用：%w", err)
+	}
+	return nil
+}
+
+// handleBackupRestore：POST /api/backups/restore {name}
+//
+// 步骤：校验备份可用 → 先给当前状态做一份 pre-restore 备份 → 关闭连接
+//
+//	→ 覆盖数据库与附件 → 重新打开连接。任何一步失败都尽量把旧库放回去，
+//
+// 不让服务停在「库文件半截」的状态。
+func handleBackupRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		writeError(w, 405, "method not allowed")
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSONBody(w, r, &in, 4096) {
+		return
+	}
+	if !validBackupName(in.Name) {
+		writeError(w, 400, "无效文件名")
+		return
+	}
+	src := filepath.Join(backupDir(), in.Name)
+	if !fileExists(src) {
+		writeError(w, 404, "备份不存在")
+		return
+	}
+	if !restoreBusy.CompareAndSwap(false, true) {
+		writeError(w, 409, "正在恢复另一份备份，请稍候")
+		return
+	}
+	defer restoreBusy.Store(false)
+
+	tmpDir, err := os.MkdirTemp("", "xy-restore-*")
+	if err != nil {
+		writeServerError(w, "准备恢复", err)
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+
+	restoreDB, attDir, err := extractBackup(src, tmpDir)
+	if err != nil {
+		writeServerError(w, "解包备份", err)
+		return
+	}
+	if err := validateBackupDB(restoreDB); err != nil {
+		writeError(w, 400, "这份备份不能用于恢复："+err.Error())
+		return
+	}
+	// 先给当前状态留退路；失败就中止，不在没有退路的情况下覆盖数据
+	if _, err := createBackup("pre-restore"); err != nil {
+		writeServerError(w, "恢复前自动备份", err)
+		return
+	}
+
+	dbPath := dbFilePath()
+	oldTmp := filepath.Join(tmpDir, "old.db")
+	if err := copyFile(dbPath, oldTmp); err != nil {
+		writeServerError(w, "暂存当前数据库", err)
+		return
+	}
+
+	db.Close()
+	if err := copyFile(restoreDB, dbPath); err != nil {
+		// 放回旧库，保持服务可用
+		_ = copyFile(oldTmp, dbPath)
+		_ = initDB()
+		writeServerError(w, "写入备份数据库", err)
+		return
+	}
+	restoredAtts := 0
+	if attDir != "" {
+		restoredAtts = copyAttachments(attDir)
+	}
+	if err := initDB(); err != nil {
+		_ = copyFile(oldTmp, dbPath)
+		_ = initDB()
+		writeServerError(w, "重新打开数据库", err)
+		return
+	}
+	apiReadCache.clearAll()
+
+	var items int
+	db.QueryRow("SELECT COUNT(*) FROM items").Scan(&items)
+	writeJSON(w, map[string]interface{}{
+		"ok": true, "items": items, "attachments": restoredAtts,
+	})
+}
+
+// copyFile 覆盖式复制，失败时删除半截目标，避免留下损坏文件。
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	os.MkdirAll(filepath.Dir(dst), 0755)
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(dst)
+		return err
+	}
+	return out.Close()
+}
+
+// copyAttachments 把备份里的附件补回附件目录（同名覆盖，不动多余文件）。
+func copyAttachments(srcDir string) int {
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return 0
+	}
+	dstDir := attachmentsDir()
+	if err := os.MkdirAll(dstDir, 0755); err != nil {
+		return 0
+	}
+	n := 0
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		if copyFile(filepath.Join(srcDir, ent.Name()), filepath.Join(dstDir, ent.Name())) == nil {
+			n++
+		}
+	}
+	return n
 }

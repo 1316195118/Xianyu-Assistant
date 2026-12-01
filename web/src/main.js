@@ -7,6 +7,7 @@ import './theme'
 import { initInteractions } from './interactions'
 import { applyPageMeta, publicPageForPath } from './seo'
 import { syncPrefs, hasPrefCache } from './clientState'
+import { installFocusTrap } from './focusTrap'
 
 const publicLoaders = {
   about: () => import('./pages/AboutPage.vue'),
@@ -17,6 +18,8 @@ const publicLoaders = {
 
 async function mountPage() {
   initInteractions()
+  // 所有弹层共用一份 Tab 焦点陷阱（组件自己的处理优先，见 focusTrap.js）
+  installFocusTrap()
   const page = publicPageForPath(location.pathname)
   if (publicLoaders[page]) {
     applyPageMeta(page, { canonicalPath: location.pathname })

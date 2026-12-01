@@ -36,6 +36,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm audit --omit=dev --audit-level=high
+          node --test src/utils.test.js
           npm run build
 
       - name: 校验浏览器扩展并刷新下载包

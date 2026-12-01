@@ -30,6 +30,7 @@ fi
 
 echo "[4/7] 跑全部测试 ..."
 (cd server && go test -count=1 ./...)
+(cd web && node --test src/utils.test.js)
 node --test tools/goofish_extension/background.test.js
 echo "      测试全部通过"
 

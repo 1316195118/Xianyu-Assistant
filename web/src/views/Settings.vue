@@ -480,6 +480,23 @@ async function runBackupNow() {
     backupMsg.value = { text: '备份失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
 }
+async function restoreBackup(file) {
+  const ok = await confirm({
+    title: '用这份备份覆盖当前数据？',
+    message: file.name,
+    detail: '恢复前会自动把当前数据库与附件备份一份（pre-restore）。恢复过程中请勿操作页面，完成后页面会重新加载。',
+    confirmText: '恢复', danger: true
+  })
+  if (!ok) return
+  backupBusy.value = true; backupMsg.value = null
+  try {
+    const r = await api.restoreBackup(file.name)
+    emit('notify', `已恢复：${r.items || 0} 条记录、${r.attachments || 0} 个附件，正在重新加载`)
+    setTimeout(() => location.reload(), 900)
+  } catch (e) {
+    backupMsg.value = { text: '恢复失败：' + e.message, ok: false }
+  } finally { backupBusy.value = false }
+}
 async function deleteBackup(name) {
   const ok = await confirm({
     title: '删除备份文件？',
@@ -1104,7 +1121,7 @@ async function test() {
               <button class="btn btn-sm btn-primary" @click="runBackupNow" :disabled="backupBusy"><span v-if="backupBusy" class="spin"></span>立即备份</button>
             </div>
           </div>
-          <div class="muted settings-note">备份目录：<code class="mono">{{ backup.dir }}</code> · 共 {{ backup.files.length }} 份</div>
+          <div class="muted settings-note">备份目录：<code class="mono">{{ backup.dir }}</code> · 共 {{ backup.files.length }} 份 · 新备份为 zip，含数据库与订单截图</div>
           <div v-if="backupError" class="tip err" role="alert">
             <span>备份状态没读出来：{{ backupError }}</span>
             <button class="btn btn-sm" @click="loadBackups">重试</button>
@@ -1116,7 +1133,7 @@ async function test() {
               <span class="lic-name mono" :title="f.name">{{ f.name }}</span>
               <span class="muted num">{{ fmtSize(f.size) }}</span>
               <span class="muted">{{ f.created }}</span>
-              <span><a class="link" :href="api.backupUrl(f.name)" :download="f.name">下载</a><a class="link" style="margin-left:10px;color:var(--up)" @click="deleteBackup(f.name)">删除</a></span>
+              <span><a class="link" :href="api.backupUrl(f.name)" :download="f.name">下载</a><a class="link" style="margin-left:10px" @click="restoreBackup(f)">恢复</a><a class="link" style="margin-left:10px;color:var(--up)" @click="deleteBackup(f.name)">删除</a></span>
             </div>
           </div>
           <div v-else-if="!backupError" class="empty empty-compact">

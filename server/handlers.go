@@ -359,6 +359,8 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tags", authWrap(handleTags))
 	mux.HandleFunc("/api/tags/", authWrap(handleTagByID))
 	mux.HandleFunc("/api/backups", authWrap(handleBackups))
+	// 精确匹配优先于前缀路由：/api/backups/restore 不能被当成备份文件名
+	mux.HandleFunc("/api/backups/restore", authWrap(handleBackupRestore))
 	mux.HandleFunc("/api/backups/", authWrap(handleBackupFile))
 	mux.HandleFunc("/api/export", authWrap(handleExport))
 	mux.HandleFunc("/api/import", authWrap(handleImport))
@@ -903,9 +905,11 @@ func buildWhere(r *http.Request) (string, []interface{}) {
 		//
 		// 但「所在联单里已经有买进单」的卖单不算：这类单的成本由联单的买单核算，
 		// 再提示它没挂成本会诱导用户重复挂一遍，把联单的账算乱。
-		groupWithBuy := `id IN (SELECT gi.item_id FROM group_items gi WHERE EXISTS (
-            SELECT 1 FROM group_items gi2 JOIN items i2 ON i2.id=gi2.item_id
-            WHERE gi2.group_id=gi.group_id AND i2.shop_id=` + strconv.FormatInt(shopID(r), 10) + ` AND ` + purchaseCond + `))`
+		groupWithBuy := `id IN (SELECT gi.item_id
+            FROM group_items gi
+            JOIN group_items gi2 ON gi2.group_id=gi.group_id
+            JOIN items i2 ON i2.id=gi2.item_id
+            WHERE i2.shop_id=` + strconv.FormatInt(shopID(r), 10) + ` AND ` + purchaseCondWith("i2.") + `)`
 		conds = append(conds, "NOT ("+purchaseWhere(shopID(r))+")", "parent_id=0", "unit_cost<=0", "NOT ("+groupWithBuy+")", "COALESCE(cost_free,0)=0", externalSourceSQL, live)
 	case "settled":
 		// 只列卖单：已完结联单里的买单虽然也「结算了」，但用户看的是「这单赚了多少」，
@@ -1149,9 +1153,16 @@ func itemProductNorm(it Item) string {
 // 而该片段会被嵌进 "NOT (...)"、子查询等多种上下文，占位符无法统一参数顺序。
 // 买进单判据：还没卖出、没被单独完结、也没被弃单。
 // 完结的货要么已经进联单对账、要么用户明确结案，都不该再出现在在库与联单候选里。
-const purchaseCond = "parent_id=0 AND (buy_price>0 OR buy_order_no<>'' OR buy_counterparty<>'') " +
-	"AND NOT (sell_net>0 OR sell_price>0 OR sell_order_no<>'' OR sell_counterparty<>'') " +
-	"AND settled_at='' AND discarded_at=''"
+var purchaseCond = purchaseCondWith("")
+
+// purchaseCondWith 生成「未售出的买进单」条件，p 用于给列加表别名（如 "i2."）。
+// 写死的列名拼在 SQL 里，不接收任何外部输入；抽成函数是为了让 JOIN 版本与
+// 单表版本共用同一份判定，不会出现两处条件慢慢走偏。
+func purchaseCondWith(p string) string {
+	return p + "parent_id=0 AND (" + p + "buy_price>0 OR " + p + "buy_order_no<>'' OR " + p + "buy_counterparty<>'') " +
+		"AND NOT (" + p + "sell_net>0 OR " + p + "sell_price>0 OR " + p + "sell_order_no<>'' OR " + p + "sell_counterparty<>'') " +
+		"AND " + p + "settled_at='' AND " + p + "discarded_at=''"
+}
 
 func purchaseWhere(shopID int64) string {
 	return "shop_id=" + strconv.FormatInt(shopID, 10) + " AND " + purchaseCond
@@ -1960,9 +1971,13 @@ func handleProductProfitExport(w http.ResponseWriter, r *http.Request) {
 // 这类明细的成本由联单买单核算：既不算未挂成本，也不允许再标「无成本」。
 func loadGroupedWithBuy(sid int64) map[int64]bool {
 	out := map[int64]bool{}
-	rows, err := db.Query(`SELECT gi.item_id FROM group_items gi WHERE EXISTS (
-        SELECT 1 FROM group_items gi2 JOIN items i2 ON i2.id=gi2.item_id
-        WHERE gi2.group_id=gi.group_id AND i2.shop_id=? AND `+purchaseCond+`)`, sid)
+	// 用 JOIN 取代「每行一个相关子查询」：之前 group_items 每一行都要跑一次
+	// EXISTS，2000 条单据要 3 秒多（经营健康检查的主要耗时）。
+	rows, err := db.Query(`SELECT DISTINCT gi.item_id
+        FROM group_items gi
+        JOIN group_items gi2 ON gi2.group_id=gi.group_id
+        JOIN items i2 ON i2.id=gi2.item_id AND i2.shop_id=?
+        WHERE `+purchaseCondWith("i2."), sid)
 	if err != nil {
 		return out
 	}

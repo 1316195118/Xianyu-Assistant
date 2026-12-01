@@ -306,7 +306,8 @@ const settledItemIds = ref(new Set())
 async function loadGroupsMeta() {
   groupsMetaError.value = ''
   try {
-    const gs = (await api.groups()).items || []
+    // 只需要「已完结联单的成员 id」，用 brief 版本，别为这点信息拉全部单据
+    const gs = (await api.groupsBrief()).items || []
     const set = new Set()
     for (const g of gs) if (g.settled_at) for (const id of (g.item_ids || [])) set.add(id)
     settledItemIds.value = set

@@ -7,7 +7,6 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
-	"database/sql"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
@@ -1128,12 +1127,24 @@ func countItemsInBackup(path string) (int, error) {
 	if _, err := os.Stat(path); err != nil {
 		return 0, err
 	}
-	d, err := sql.Open("sqlite", path+"?_pragma=query_only(1)&_pragma=busy_timeout(3000)")
+	// 新格式是 zip（库 + 附件）：先解出数据库再数，别把 zip 当 SQLite 打开。
+	if strings.HasSuffix(path, ".zip") {
+		tmp, err := os.MkdirTemp("", "xy-verify-*")
+		if err != nil {
+			return 0, err
+		}
+		defer os.RemoveAll(tmp)
+		dbFile, _, err := extractBackup(path, tmp)
+		if err != nil {
+			return 0, err
+		}
+		path = dbFile
+	}
+	d, err := openSQLiteReadOnly(path)
 	if err != nil {
 		return 0, err
 	}
 	defer d.Close()
-	d.SetMaxOpenConns(1)
 	var n int
 	err = d.QueryRow("SELECT COUNT(*) FROM items").Scan(&n)
 	return n, err

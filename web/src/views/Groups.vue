@@ -36,7 +36,23 @@ const expandedId = ref(null)
 const mergeOpen = ref(false)
 // 联单详情：卡片只留关键数字，其余全在这里看
 const detailGroup = ref(null)
-function openDetail(g) { detailGroup.value = g }
+const detailLoading = ref(false)
+// 列表只拿前几条做预览（?lite=1）：详情需要的完整单据在这里按 id 补拉，
+// 否则几百张联单一次性传几 MB，手机端首屏会明显变慢。
+async function openDetail(g) {
+  detailGroup.value = g
+  if (!g.items_truncated) return
+  const id = g.id
+  detailLoading.value = true
+  try {
+    const full = await api.group(id)
+    if (detailGroup.value && detailGroup.value.id === id) detailGroup.value = full
+  } catch (e) {
+    emit('notify', e.message || '联单详情加载失败', true)
+  } finally {
+    detailLoading.value = false
+  }
+}
 function viewRow(row) {
   if (!row || row.external || !row.item) return
   // 不关联单详情：关单据返回来要落在详情里，而不是被弹回联单列表。
@@ -131,7 +147,7 @@ let lastLoadedAt = 0
 async function load() {
   lastLoadedAt = Date.now()
   loading.value = true; error.value = ''
-  try { groups.value = (await api.groups()).items || [] }
+  try { groups.value = (await api.groupsLite()).items || [] }
   catch (e) { error.value = e.message || '加载失败' }
   finally { loading.value = false }
 }
@@ -271,6 +287,10 @@ async function scrollToEditor() {
 }
 async function openEdit(g) {
   if (blockIfSettled(g, '修改')) return
+  // 列表是瘦身数据：编辑要基于完整单据，先按 id 补拉（拿不到就退回当前数据）
+  if (g.items_truncated) {
+    try { g = await api.group(g.id) } catch (e) { emit('notify', e.message || '联单数据加载失败', true); return }
+  }
   editingId.value = g.id
   expectedGroupUpdatedAt.value = g.updated_at || ''
   form.title = g.title; form.note = g.note || ''
@@ -843,6 +863,7 @@ async function toggleSettle(g) {
             </button>
           </div>
           <div class="gd-body">
+            <div v-if="detailLoading" class="gd-loading-row"><span class="spin"></span>正在载入单据…</div>
             <div class="gd-profit" :class="(detailGroup.stats.profit || 0) >= 0 ? 'pos' : 'neg'">
               <b class="num">{{ fmtMoney(detailGroup.stats.profit || 0) }}</b>
               <span>净利润 · <em class="gc-margin" :class="profitRateTone(detailGroup.stats)">利润率 {{ profitRateLabel(detailGroup.stats) }}</em></span>

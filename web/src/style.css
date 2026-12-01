@@ -6737,6 +6737,9 @@ html[data-theme="dark"] .rec-table .meta-sep { color: #4a5464; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .gd-body { padding: 14px; overflow: auto; }
+/* 列表瘦身后详情按需补拉完整单据时的提示 */
+.gd-loading-row { display: flex; align-items: center; gap: 8px; padding: 2px 0 10px;
+  color: var(--text-3); font-size: calc(12.5px * var(--fs-scale)); }
 .gd-profit { display: flex; align-items: baseline; gap: 9px; margin-bottom: 12px; }
 .gd-profit b { font-size: calc(28px * var(--fs-scale)); font-weight: 850; letter-spacing: -.8px; }
 .gd-profit.pos b { color: var(--up); }

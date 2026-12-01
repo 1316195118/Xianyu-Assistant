@@ -178,6 +178,7 @@ export const api = {
   // ---------- 联单（N:M 多买多卖） ----------
   productProfit() { return req('/api/product-profit') },
   groups() { return req('/api/groups') },
+  groupsLite() { return req('/api/groups?lite=1') },
   // 只取「id / 标题 / 完结状态 / 成员 id」，给明细和概览打标签用。
   // 完整版会把每个联单的商品明细和统计都算一遍，一个列表页没必要付这个代价。
   groupsBrief() { return req('/api/groups?brief=1') },
@@ -315,6 +316,11 @@ export const api = {
     })
   },
   runBackup() { return req('/api/backups', { method: 'POST' }) },
+  restoreBackup(name) {
+    return req('/api/backups/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    })
+  },
   deleteBackup(name) { return req('/api/backups/' + encodeURIComponent(name), { method: 'DELETE' }) },
   backupUrl(name) { return '/api/backups/' + encodeURIComponent(name) },
   // ---------- 导出 / 导入 ----------
