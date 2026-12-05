@@ -5257,6 +5257,10 @@ html[data-theme="dark"] .pp-tabs button.on { color: var(--brand); }
 }
 @media (max-width: 600px) {
   .pp-row { padding: 10px 14px; gap: 8px; }
+  .pp-panel .panel-head { align-items: flex-start; flex-wrap: wrap; }
+  .pp-head-right { width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .pp-meta { min-width: 0; }
+  .pp-panel .pp-base { white-space: normal; overflow-wrap: anywhere; }
 }
 .pp-row:last-child { border-bottom: 0; }
 .pp-main { flex: 1; min-width: 0; }
@@ -10170,4 +10174,122 @@ html[data-theme="dark"] .rp-method {
   .rp-sheet-foot { padding-inline: 12px; }
   .rp-loading { min-height: 360px; padding: 16px; }
   .rp-skel-grid { grid-template-columns: 1fr; }
+}
+
+/* ============================================================
+   加载与等待反馈
+   共同原则：等待时给证据，完成时给交代，但不改布局、不引入新配色。
+   全部走现有 token；`[data-motion="reduce"]` 的全局规则会把动画降到 1ms。
+   ============================================================ */
+
+/* ---------- 切页进度条 ---------- */
+/* 3px 细条贴在视口顶端，只在分包真的加载超过 120ms 时出现（见 App.vue）。 */
+.route-bar {
+  position: fixed; top: 0; left: 0; height: 3px; z-index: 41;
+  background: linear-gradient(90deg, #8f7dff, var(--brand));
+  border-radius: 0 2px 2px 0;
+  box-shadow: 0 0 8px rgba(var(--brand-rgb), .45);
+  transition: width .18s linear;
+  pointer-events: none;
+}
+
+/* ---------- 新记录胶囊 ---------- */
+/* 别人写入时不打断阅读：先攒着，点一下或自己滑回顶部才刷新。 */
+.new-pill {
+  position: fixed; z-index: 41;
+  top: 72px; left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: min(80vw, 320px);
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  background: var(--surface); color: var(--text);
+  font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  animation: pillIn var(--dur-3) var(--ease) both;
+}
+.new-pill svg { flex: 0 0 auto; color: var(--brand); }
+.new-pill:hover { border-color: var(--brand); }
+.new-pill:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: 2px; }
+@keyframes pillIn {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (max-width: 600px) {
+  .new-pill { top: 64px; padding: 7px 12px; }
+}
+
+/* ---------- 首页骨架到内容的落位 ---------- */
+/* 骨架在位时数字不能直接"蹦"出来：hero 先落，6 张 KPI 每张错开 60ms 上浮 8px。 */
+.ov-page.ov-ready .hero-card,
+.ov-page.ov-ready .kpi-card { animation: settleUp var(--dur-4) var(--ease) backwards; }
+.ov-page.ov-ready .kpi-card:nth-child(1) { animation-delay: 60ms; }
+.ov-page.ov-ready .kpi-card:nth-child(2) { animation-delay: 120ms; }
+.ov-page.ov-ready .kpi-card:nth-child(3) { animation-delay: 180ms; }
+.ov-page.ov-ready .kpi-card:nth-child(4) { animation-delay: 240ms; }
+.ov-page.ov-ready .kpi-card:nth-child(5) { animation-delay: 300ms; }
+.ov-page.ov-ready .kpi-card:nth-child(6) { animation-delay: 360ms; }
+@keyframes settleUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 明细翻页：新一页的行错开入场 ---------- */
+/* 只给没有在闪高亮/退场的行，避免盖掉 row-flash 与 row-leaving 自己的动画。 */
+.rec-table tbody tr[data-rid]:not(.row-flash):not(.row-leaving),
+.mobile-cards .rec-swipe {
+  animation: rowIn var(--dur-3) var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+@keyframes rowIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 批量导入：缩略图随进度刷亮 ---------- */
+.bi-qthumb-wrap {
+  position: relative; flex: 0 0 auto;
+  width: 30px; height: 38px;
+  border-radius: 6px; overflow: hidden;
+  background: var(--surface-2);
+}
+.bi-qthumb-wrap .bi-qthumb { display: block; width: 100%; height: 100%; border-radius: 0; }
+/* 蒙层从上往下保留剩余未识别部分，高度随进度收缩 = 从下往上亮起来 */
+.bi-qveil {
+  position: absolute; top: 0; left: 0; width: 100%;
+  background: linear-gradient(to bottom, rgba(20, 26, 40, .62), rgba(20, 26, 40, .5));
+  transition: height .35s var(--ease);
+  pointer-events: none;
+}
+/* 识别失败时蒙层转红，和右侧「失败」文字同一套语义 */
+.bi-qthumb-wrap.error .bi-qveil {
+  background: linear-gradient(to bottom, rgba(var(--brand-rgb), 0), rgba(197, 60, 38, .62));
+}
+html[data-theme="dark"] .bi-qveil {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, .66), rgba(0, 0, 0, .54));
+}
+.bi-qcheck {
+  position: absolute; inset: 0; margin: auto;
+  width: 20px; height: 20px; padding: 3px;
+  border-radius: 50%;
+  background: var(--down); color: #fff;
+  animation: checkPop var(--dur-3) var(--ease) both;
+}
+@keyframes checkPop {
+  0% { opacity: 0; transform: scale(.6); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* ---------- 窄屏：分页器与顶栏命令入口更省宽度 ---------- */
+/* 窄屏下「共 N 条 · 第 x / y 页」和分页控件挤在同一行太局促：让分页控件整行排开，
+   顶栏命令按钮保留本体、隐藏快捷键提示，把宽度留给标题。 */
+@media (max-width: 600px) {
+  .pager { flex-wrap: wrap; row-gap: 10px; }
+  .pager-controls { flex: 1 1 100%; justify-content: space-between; }
+  .pager-info { white-space: normal; }
+  /* 顶栏命令入口保留按钮本体，窄屏隐藏快捷键提示，省下的宽度留给标题 */
+  .topbar-cmd kbd { display: none; }
+  .topbar-actions { gap: 8px; }
 }

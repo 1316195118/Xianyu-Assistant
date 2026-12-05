@@ -41,6 +41,7 @@ function topDialog(list) {
   return best
 }
 
+// focusables 列出弹层内可 Tab 的元素，排除隐藏与折叠内容。
 function focusables(root) {
   return [...root.querySelectorAll(FOCUSABLE)].filter(el => {
     // 不能只看 el.tabIndex：<summary> 浏览器默认可聚焦，但属性读出来是 -1，
@@ -54,6 +55,7 @@ function focusables(root) {
   })
 }
 
+// onKeydown 处理键盘按下事件。
 function onKeydown(e) {
   if (e.key !== 'Tab' || e.defaultPrevented) return
   const panel = topDialog(dialogs())
@@ -77,6 +79,7 @@ function onKeydown(e) {
 }
 
 let installed = false
+// installFocusTrap 全局只装一次 Tab 焦点陷阱。
 export function installFocusTrap() {
   if (installed) return
   installed = true

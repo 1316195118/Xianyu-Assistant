@@ -26,6 +26,7 @@ function reduced() {
 
 let started = false
 
+// initInteractions 初始化光标聚光等指针交互，触屏与减少动效时跳过。
 export function initInteractions() {
   if (started || !FINE || !FINE.matches || reduced()) return
   started = true
@@ -56,6 +57,7 @@ export function initInteractions() {
   window.addEventListener('resize', measureMain, { passive: true })
 
   let lastOverCard = false
+  // tick 推进对应状态或数据。
   function tick() {
     frame = 0
     // 缓动跟随：光斑略滞后于指针，观感更柔和
@@ -75,6 +77,7 @@ export function initInteractions() {
     if (Math.abs(tx - cx) > 0.5 || Math.abs(ty - cy) > 0.5) schedule()
   }
 
+  // schedule 安排对应状态或数据。
   function schedule() {
     if (!frame) frame = requestAnimationFrame(tick)
   }

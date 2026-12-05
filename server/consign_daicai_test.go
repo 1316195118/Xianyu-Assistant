@@ -255,6 +255,7 @@ func TestConsignDaicai(t *testing.T) {
 	}
 }
 
+// TestAssignLegacyConsignOwner 验证assign、legacy、寄卖、归属人相关回归场景。
 func TestAssignLegacyConsignOwner(t *testing.T) {
 	os.Setenv("DB_PATH", t.TempDir()+"/assign-owner.db")
 	defer os.Unsetenv("DB_PATH")

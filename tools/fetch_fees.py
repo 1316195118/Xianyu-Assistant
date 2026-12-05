@@ -10,6 +10,7 @@ BIZ = {
     'IDLE_ALL_SERVICE_FEE_STD_PROCESS': 'basic',
 }
 
+# fetch_all 翻页拉取指定业务日期的费用账单，最多 40 页。
 def fetch_all(biz, frm, to):
     out, page = [], 1
     while page <= 40:

@@ -15,6 +15,7 @@ const profitRows = ref([])
 const extras = ref(null)
 const loading = ref(true)
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   loading.value = true
   try {
@@ -36,6 +37,7 @@ onMounted(load)
 watch(() => props.refreshKey, load)
 
 const money = (v) => fmtMoney(Number(v) || 0)
+// bump 触发对应状态或数据。
 const bump = (v) => Math.min(90, Math.max(0, Number(v) || 0))   // 金额/数量加成封顶
 const pct = (v) => (Number(v) || 0).toFixed(1) + '%'
 
@@ -145,6 +147,7 @@ const advices = computed(() => {
   return out.sort((a, b) => b.score - a.score).slice(0, 4)
 })
 
+// run 执行对应状态或数据。
 function run(a) {
   if (!a || !a.action) return
   if (a.action.product) emit('goto-product', a.action.product)

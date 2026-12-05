@@ -16,6 +16,7 @@ const publicLoaders = {
   notFound: () => import('./pages/NotFoundPage.vue')
 }
 
+// mountPage 先装交互与焦点陷阱，再按公开页或主界面挂载应用。
 async function mountPage() {
   initInteractions()
   // 所有弹层共用一份 Tab 焦点陷阱（组件自己的处理优先，见 focusTrap.js）
@@ -46,6 +47,7 @@ async function mountPage() {
 function prefetchRouteChunks() {
   const conn = navigator.connection || {}
   if (conn.saveData) return
+  // load 加载当前视图所需的数据并更新页面状态。
   const load = () => {
     import('./views/Records.vue').catch(() => {})
     import('./views/Groups.vue').catch(() => {})

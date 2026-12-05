@@ -12,7 +12,7 @@ package main
 
 import (
 	"context"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- 二维码登录协议沿用闲鱼固定的 MD5 请求签名。
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +35,7 @@ import (
 var gfQRTLSOnce sync.Once
 var gfQRClient *http.Client
 
+// gfBrowserClient 返回与闲鱼网页环境兼容的二维码登录 HTTP 客户端。
 func gfBrowserClient() *http.Client {
 	gfQRTLSOnce.Do(func() {
 		gfQRClient = &http.Client{Timeout: 25e9, Transport: &http2.Transport{
@@ -77,8 +78,9 @@ type gfQRSession struct {
 
 var gfQRSessions sync.Map // shop -> *gfQRSession
 
+// md5Hex 生成闲鱼登录协议要求的 MD5 签名，不作为安全密码摘要使用。
 func md5Hex(v string) string {
-	h := md5.Sum([]byte(v))
+	h := md5.Sum([]byte(v)) // #nosec G401 -- 仅用于闲鱼协议签名，不承担安全哈希职责。
 	return hex.EncodeToString(h[:])
 }
 
@@ -91,6 +93,7 @@ func gfPickQRCk(generated, hsiz string) (string, bool) {
 	return ck, ck != "" && ck == strings.TrimSpace(hsiz)
 }
 
+// gfQRGet 获取指定店铺当前的二维码登录会话，没有时创建新会话。
 func gfQRGet(shop int64) *gfQRSession {
 	v, _ := gfQRSessions.Load(shop)
 	if v == nil {
@@ -362,7 +365,7 @@ func gfQRBind(shop int64, cookieStr string) error {
 
 // ---------- HTTP 处理 ----------
 
-// handleGoofishQRStart POST /api/goofish/qr/start
+// handleGoofishQRStart 生成扫码登录用的二维码内容（POST /api/goofish/qr/start）。
 func handleGoofishQRStart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -402,7 +405,7 @@ func handleGoofishUmid(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true})
 }
 
-// handleGoofishQRPoll POST /api/goofish/qr/poll
+// handleGoofishQRPoll 轮询扫码状态，返回当前阶段与已绑定的账号昵称（POST /api/goofish/qr/poll）。
 func handleGoofishQRPoll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")

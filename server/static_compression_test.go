@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 )
 
+// TestSPAHandlerServesPrecompressedAssets 验证SPA、handler、提供、预压缩、资源相关回归场景。
 func TestSPAHandlerServesPrecompressedAssets(t *testing.T) {
 	t.Setenv("XY_TEST_STATIC", "1")
 	assets := fstest.MapFS{
@@ -98,6 +99,7 @@ func TestSPAHandlerServesPrecompressedAssets(t *testing.T) {
 	})
 }
 
+// TestAcceptsEncodingQualityZero 验证accepts、编码、质量、零相关回归场景。
 func TestAcceptsEncodingQualityZero(t *testing.T) {
 	if acceptsEncoding("gzip;q=0, br", "gzip") {
 		t.Fatal("gzip;q=0 should not be accepted")

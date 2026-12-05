@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS purchase_lot_meta (
 	return err
 }
 
+// loadShopItems 按编号顺序读取指定店铺的全部明细，供经营分析复用。
 func loadShopItems(sid int64) ([]Item, error) {
 	rows, err := db.Query("SELECT "+itemCols+" FROM items WHERE shop_id=? ORDER BY id", sid)
 	if err != nil {
@@ -79,6 +80,7 @@ func loadShopItems(sid int64) ([]Item, error) {
 	return out, rows.Err()
 }
 
+// itemDisplayName 返回记录的可读商品名，空名称使用带编号的占位文案。
 func itemDisplayName(it Item) string {
 	name := strings.TrimSpace(it.Product)
 	if name == "" {
@@ -87,6 +89,7 @@ func itemDisplayName(it Item) string {
 	return name
 }
 
+// itemRef 将记录压缩为问题项引用，并优先使用卖单号、再回退买单号。
 func itemRef(it Item, amount float64) opsIssueItem {
 	orderNo := it.SellOrderNo
 	if orderNo == "" {
@@ -128,6 +131,7 @@ type opsHealth struct {
 	GeneratedAt  string     `json:"generated_at"`
 }
 
+// opsContainsID 判断编号切片中是否包含指定值。
 func opsContainsID(ids []int64, id int64) bool {
 	for _, v := range ids {
 		if v == id {
@@ -137,6 +141,7 @@ func opsContainsID(ids []int64, id int64) bool {
 	return false
 }
 
+// opsUniqueIDs 去重并截断编号列表，避免经营问题引用无限增长。
 func opsUniqueIDs(ids []int64, limit int) []int64 {
 	out := []int64{}
 	seen := map[int64]bool{}
@@ -153,6 +158,7 @@ func opsUniqueIDs(ids []int64, limit int) []int64 {
 	return out
 }
 
+// opsMedian 返回数值切片按升序排列后的中位数，空切片返回零。
 func opsMedian(values []float64) float64 {
 	if len(values) == 0 {
 		return 0
@@ -166,6 +172,7 @@ func opsMedian(values []float64) float64 {
 	return (cp[mid-1] + cp[mid]) / 2
 }
 
+// handleOperationsHealth 提供当前店铺的经营数据体检结果。
 func handleOperationsHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -180,6 +187,7 @@ func handleOperationsHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, health)
 }
 
+// buildOperationsHealth 检查缺失时间、成本、订单号、异常金额和长期库存等问题。
 func buildOperationsHealth(sid int64) (opsHealth, error) {
 	items, err := loadShopItems(sid)
 	if err != nil {
@@ -389,6 +397,7 @@ type opsTransportRow struct {
 	Product     string  `json:"product"`
 }
 
+// handleOperationsTransport 返回物流费用与成交记录的匹配情况。
 func handleOperationsTransport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -467,6 +476,7 @@ type opsTransportImportReq struct {
 	Force  bool                `json:"force"`
 }
 
+// opsParseTime 兼容常见日期和时间格式，无法解析时返回零值时间。
 func opsParseTime(s string) time.Time {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -484,6 +494,7 @@ func opsParseTime(s string) time.Time {
 	return time.Time{}
 }
 
+// opsBestTimeMatch 按时间和订单号选择最可信的物流费用关联记录。
 func opsBestTimeMatch(items []Item, when time.Time) (Item, string) {
 	if when.IsZero() {
 		return Item{}, ""
@@ -530,6 +541,7 @@ func opsBestTimeMatch(items []Item, when time.Time) (Item, string) {
 	return Item{}, ""
 }
 
+// handleOperationsTransportImport 预检或应用物流账单行，并跳过已有冲突记录。
 func handleOperationsTransportImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -678,6 +690,7 @@ type opsFeeRow struct {
 	ReconciledAt string  `json:"reconciled_at"`
 }
 
+// opsFeeRates 按商品和店铺历史成交估算各类平台费用比例。
 func opsFeeRates(items []Item) map[string]float64 {
 	byNorm := map[string][]float64{}
 	for _, it := range items {
@@ -705,6 +718,7 @@ func opsFeeRates(items []Item) map[string]float64 {
 	return out
 }
 
+// handleOperationsFees 返回卖单平台费、估算值与核销状态。
 func handleOperationsFees(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -812,6 +826,7 @@ type opsFeeReconcileReq struct {
 	Acknowledge bool     `json:"acknowledge"`
 }
 
+// handleOperationsFeeReconcile 将确认过的手续费差额核销结果写入记录。
 func handleOperationsFeeReconcile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -927,6 +942,7 @@ type opsSettlement struct {
 	SettledAt string  `json:"settled_at"`
 }
 
+// handleOperationsOwnerStatement 按归属人、买卖类型和日期范围生成结算对账单。
 func handleOperationsOwnerStatement(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -1042,6 +1058,7 @@ type opsLot struct {
 	UpdatedAt     string  `json:"updated_at"`
 }
 
+// opsAgeDays 根据入库时间计算已经持有的自然日数。
 func opsAgeDays(s string) int {
 	t := opsParseTime(s)
 	if t.IsZero() {
@@ -1054,6 +1071,7 @@ func opsAgeDays(s string) int {
 	return days
 }
 
+// opsAgeBand 将库存天数划分为 30 天内、31-60、61-90 和 90 天以上。
 func opsAgeBand(days int) string {
 	switch {
 	case days <= 30:
@@ -1067,6 +1085,7 @@ func opsAgeBand(days int) string {
 	}
 }
 
+// handleOperationsLots 返回商品批次、剩余数量、库龄和资金占用。
 func handleOperationsLots(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -1216,6 +1235,7 @@ func nextVersionAfter(current string) string {
 	return ts
 }
 
+// handleOperationsLotMeta 保存批次备注等元数据，并检查乐观锁版本。
 func handleOperationsLotMeta(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -1308,6 +1328,7 @@ type opsPricingRow struct {
 	Reason           string  `json:"reason"`
 }
 
+// opsRoundPrice 将建议售价按价格区间取整到便于人工使用的整数。
 func opsRoundPrice(v float64) float64 {
 	if v <= 0 {
 		return 0
@@ -1319,6 +1340,7 @@ func opsRoundPrice(v float64) float64 {
 	return math.Round(v)
 }
 
+// handleOperationsPricing 根据成本、费用和目标毛利生成商品建议售价。
 func handleOperationsPricing(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -1502,6 +1524,7 @@ func handleOperationsPricing(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleOperationsMultiShop 汇总各店铺的经营指标，供多店驾驶舱展示。
 func handleOperationsMultiShop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")

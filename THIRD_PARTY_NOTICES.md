@@ -26,17 +26,19 @@
 | 组件 | 版本 | 许可证 | 来源 |
 |---|---|---|---|
 | Vue | 3.5.45 | MIT | github.com/vuejs/core |
+| qrcode | 1.5.4 | MIT | github.com/soldair/node-qrcode |
 | Vite | 6.4.6 | MIT | github.com/vitejs/vite |
 | @vitejs/plugin-vue | 5.2.4 | MIT | github.com/vitejs/vite-plugin-vue |
 
+`qrcode` 的传递依赖，以及 Vite/TypeScript 等构建期依赖，均按 `web/package-lock.json`
+完整纳入 `static/licenses/index.json`；其许可证为 MIT、ISC、Apache-2.0 或 BSD 系列。
+Vite 只在构建时使用，不进入浏览器运行时。
+
 ### 后端（Go 模块）
 
-`modernc.org/sqlite` 及其传递依赖，绝大多数为 **BSD-3-Clause**，其余为 MIT / Apache-2.0 / MPL-2.0：
-
-- **BSD-3-Clause**：modernc.org/{sqlite, libc, cc/v4, ccgo/v4, fileutil, mathutil, memory, opt, sortutil, strutil, token, goabi0, gc/v2, gc/v3}、golang.org/x/{mod, sync, sys, tools}、github.com/google/uuid、github.com/remyoudompheng/bigfft
-- **MIT**：github.com/dustin/go-humanize、github.com/mattn/go-isatty、github.com/ncruces/go-strftime
-- **Apache-2.0**：github.com/google/pprof
-- **MPL-2.0**：github.com/hashicorp/golang-lru/v2
+当前 `go list -m all` 的完整模块图（含 SQLite、HTTP/2、TLS、压缩与测试工具链）
+均已纳入许可证索引：BSD-3-Clause 24 项、MIT 6 项、Apache-2.0 2 项、MPL-2.0 1 项。
+每个模块的准确名称、版本和许可证原文以下方生成索引为准，本文不再重复硬编码容易过期的清单。
 
 每个模块的准确版本与对应许可证原文文件，见程序内「设置 → 开源许可」列表。
 
@@ -48,10 +50,21 @@
 2. MIT / BSD-3-Clause 组件：随程序附带各组件原始版权声明与许可条款全文，满足「二进制分发需在文档或随附材料中复现版权声明」的要求。
 3. MPL-2.0 组件（golang-lru/v2）：以未修改的独立模块形式链接入二进制，随附 `MPL-2.0` 全文；其源文件仍可从上游仓库获取。
 4. 若后续更换组件版本，请重新运行 `tools/collect_licenses.py`（见下）刷新 `/licenses/` 内容后再构建。
+5. npm 锁文件中仅用于其它操作系统的可选二进制包若未安装，仍保留其 SPDX 声明但不附原文；这些未安装文件不会进入本项目构建产物。所有实际参与构建或运行且有许可证文件的组件均附原文。
+
+### 字体
+
+本项目不打包或分发字体文件。界面使用 `-apple-system`、`Segoe UI`、`PingFang SC`、
+`Microsoft YaHei` 等操作系统自带字体栈，等宽区域使用系统 `ui-monospace` / `Consolas`
+字体，因此不存在随项目分发商业字体的授权风险，也没有需要删除的字体资产。
 
 ## 三、生成方式
 
-`static/licenses/` 下的许可证原文由脚本自动从 `go env GOMODCACHE` 与各 npm 包的 `LICENSE*` 收集，并抓取 Apache-2.0 / MPL-2.0 官方全文，同时生成 `index.json`。构建时由 `tools/sync_webroot.py` 合并进 `server/webroot/licenses/`，再由 Go `//go:embed webroot` 打进单文件二进制，因此**单独分发 exe 时许可声明依旧可查**（也可在程序内「设置 → 开源许可与版权声明」查看）。
+`static/licenses/` 下的许可证原文由脚本自动从 `go list -m all`、`web/package-lock.json`
+及本地依赖目录中的 `LICENSE` / `COPYING` / `NOTICE` 收集，并抓取 Apache-2.0 / MPL-2.0
+官方全文，同时生成 `index.json`。构建时由 `tools/sync_webroot.py` 合并进
+`server/webroot/licenses/`，再由 Go `//go:embed webroot` 打进单文件二进制，因此
+**单独分发 exe 时许可声明依旧可查**（也可在程序内「设置 → 开源许可与版权声明」查看）。
 
 ---
 

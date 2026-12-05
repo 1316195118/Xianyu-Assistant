@@ -21,8 +21,10 @@ const copied = ref(false)
 
 const periodLabel = computed(() => period.value === 'week' ? '本周' : '本月')
 
+// range 生成报告可用的时间范围。
 function range() {
   const now = new Date()
+  // fmt 格式化对应状态或数据。
   const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   if (period.value === 'week') {
     // 周一为一周起点
@@ -34,6 +36,7 @@ function range() {
   return { from: fmt(start), to: fmt(now) }
 }
 
+// onEscKey 在按下 Escape 时关闭报告面板。
 const onEscKey = (e) => { if (e.key === 'Escape') emit('close') }
 watch(() => props.open, (v) => {
   if (v) {
@@ -51,6 +54,7 @@ watch(period, () => {
 })
 onUnmounted(() => document.removeEventListener('keydown', onEscKey))
 
+// generate 生成并展示当前报告。
 async function generate() {
   loading.value = true; err.value = ''; report.value = ''; copied.value = false
   try {
@@ -102,6 +106,7 @@ async function generate() {
   } finally { loading.value = false }
 }
 
+// copy 复制当前内容到剪贴板。
 async function copy() {
   if (!report.value) return
   try {
@@ -123,6 +128,7 @@ async function copyAndClose() {
 
 // 分享长图：把文字报告画到 Canvas 上导出 PNG，方便直接发微信
 const sharing = ref(false)
+// shareImage 把文字报告按两倍尺寸画成 PNG，便于直接转发。
 async function shareImage() {
   if (!report.value || !reportData.value || sharing.value) return
   sharing.value = true
@@ -134,6 +140,7 @@ async function shareImage() {
     const g = c.getContext('2d')
     g.scale(2, 2)
 
+    // roundRect 在 Canvas 上画圆角矩形路径。
     const roundRect = (x, y, w, h, r) => {
       g.beginPath()
       g.moveTo(x + r, y)

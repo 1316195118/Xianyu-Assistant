@@ -39,6 +39,7 @@ var undoOpLabels = map[string]string{
 	"delete_backup":  "删除备份",
 }
 
+// undoOpLabel 返回撤销操作类型对应的中文显示名称。
 func undoOpLabel(op string) string {
 	if l, ok := undoOpLabels[op]; ok {
 		return l
@@ -55,6 +56,7 @@ type undoOpItem struct {
 	Size      int64  `json:"size"`
 }
 
+// handleUndoOps 列出当前店铺的撤销记录，或执行指定撤销令牌。
 func handleUndoOps(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case "GET":
@@ -110,6 +112,7 @@ var batchUpdateWhitelist = map[string]bool{
 	"buy_shipping": true, "sell_shipping": true,
 }
 
+// handleBatchUpdate 按字段白名单批量修改记录，并保存可撤销快照。
 func handleBatchUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "method not allowed")
@@ -161,7 +164,7 @@ func handleBatchUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	setParts = append(setParts, "updated_at=?")
 	// 列名全部来自白名单，值走占位符，杜绝 SQL 注入
-	q := "UPDATE items SET " + strings.Join(setParts, ",") + " WHERE id=? AND shop_id=?"
+	q := "UPDATE items SET " + strings.Join(setParts, ",") + " WHERE id=? AND shop_id=?" // #nosec G202 -- 列名来自固定白名单，值全部使用绑定参数。
 
 	tx, err := db.Begin()
 	if err != nil {
@@ -396,6 +399,7 @@ func handlePriceHint(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleStatsExtras 汇总报表所需的附加统计指标。
 func handleStatsExtras(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		writeError(w, 405, "method not allowed")
@@ -700,6 +704,7 @@ var exportColumnGetters = map[string]func(Item) string{
 	"updated_at":        func(it Item) string { return it.UpdatedAt },
 }
 
+// csvResponse 输出带 UTF-8 下载文件名的 CSV 内容。
 func csvResponse(w http.ResponseWriter, buf *bytes.Buffer, ascii, zh string) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	setDownloadName(w, ascii, zh)
@@ -757,6 +762,7 @@ func writeProfitCSV(w http.ResponseWriter, items []Item) {
 
 var datePrefixRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 
+// validateImportItems 校验导入记录的类型、金额和必填字段组合。
 func validateImportItems(items []Item) error {
 	for i := range items {
 		it := &items[i]
@@ -814,6 +820,7 @@ func ensureAttachmentColumn() {
 	}
 }
 
+// ensureOCRFeedbackTable 幂等创建用于收集识别纠错反馈的数据表。
 func ensureOCRFeedbackTable() {
 	db.Exec(`CREATE TABLE IF NOT EXISTS ocr_feedback (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -903,6 +910,7 @@ var attachNameRE = regexp.MustCompile(`^\d+_[0-9a-f]+\.[a-z]+$`)
 // attachHashRE 取文件名里的随机段（<id>_<hex>.<ext>），用作缓存版本号。
 var attachHashRE = regexp.MustCompile(`^\d+_([0-9a-f]+)\.[a-z]+$`)
 
+// attachHash 从受控附件文件名中提取随机段，用作前端缓存版本号。
 func attachHash(name string) string {
 	if m := attachHashRE.FindStringSubmatch(name); m != nil {
 		return m[1]
@@ -928,6 +936,7 @@ func removeAttachmentFiles(ids []int64, shopID int64) {
 	}
 }
 
+// attachmentsDir 返回 CONFIG_DIR 或数据库目录下的附件存储路径。
 func attachmentsDir() string {
 	// CONFIG_DIR：把「运行期非数据库文件」单独放一个目录（Docker 部署时挂 config 卷）。
 	// 不设置时退回老行为（跟数据库同级的 attachments/），PVE 上的现有部署不受影响。
@@ -941,6 +950,7 @@ func attachmentsDir() string {
 	return filepath.Join(filepath.Dir(dbPath), "attachments")
 }
 
+// attachmentID 从请求路径读取并解析记录编号。
 func attachmentID(r *http.Request) (int64, error) {
 	s := r.PathValue("id")
 	if s == "" {
@@ -951,6 +961,7 @@ func attachmentID(r *http.Request) (int64, error) {
 	return strconv.ParseInt(s, 10, 64)
 }
 
+// extFromContentType 把允许的图片 MIME 类型映射为文件扩展名。
 func extFromContentType(ct string) string {
 	switch strings.ToLower(ct) {
 	case "image/png":
@@ -969,6 +980,7 @@ func extFromContentType(ct string) string {
 	return ""
 }
 
+// contentTypeFromName 根据附件扩展名返回下载响应的 MIME 类型。
 func contentTypeFromName(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png":
@@ -987,8 +999,10 @@ func contentTypeFromName(name string) string {
 	return "application/octet-stream"
 }
 
+// validAttachmentName 校验附件名是否符合应用生成的安全格式。
 func validAttachmentName(name string) bool { return attachNameRE.MatchString(name) }
 
+// handleAttachment 提供记录的附件上传、读取和删除操作。
 func handleAttachment(w http.ResponseWriter, r *http.Request) {
 	id, err := attachmentID(r)
 	if err != nil || id <= 0 {
@@ -1042,11 +1056,11 @@ func handleAttachment(w http.ResponseWriter, r *http.Request) {
 		rand.Read(buf)
 		name := fmt.Sprintf("%d_%s%s", id, hex.EncodeToString(buf), ext)
 		dir := attachmentsDir()
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0700); err != nil {
 			writeError(w, 500, "创建附件目录失败")
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			writeError(w, 500, "保存附件失败")
 			return
 		}
@@ -1102,7 +1116,7 @@ func handleAttachment(w http.ResponseWriter, r *http.Request) {
 
 // serveAttachmentFile 以 ServeContent 输出，自带 Range 与 If-Modified-Since（304）。
 func serveAttachmentFile(w http.ResponseWriter, r *http.Request, path, contentType string) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path 只来自附件白名单、缩略图缓存或备份目录内部调用。
 	if err != nil {
 		writeError(w, 404, "附件不存在")
 		return
@@ -1150,6 +1164,7 @@ func countItemsInBackup(path string) (int, error) {
 	return n, err
 }
 
+// handleBackupVerify 对比当前数据库与最新备份的记录数量。
 func handleBackupVerify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		writeError(w, 405, "method not allowed")
@@ -1273,6 +1288,7 @@ func setReadonlyPassword(pw string) error {
 	return setSetting("readonly_password_hash", h)
 }
 
+// clearReadonlyPassword 清除旧只读密码及其盐值。
 func clearReadonlyPassword() {
 	setSetting("readonly_password_hash", "")
 	setSetting("readonly_salt", "")
@@ -1287,6 +1303,7 @@ var loginLimiter = struct {
 	hits map[string][]time.Time
 }{hits: map[string][]time.Time{}}
 
+// remoteIP 返回可信代理链中的客户端地址；不可信来源直接使用对端地址。
 func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -1311,6 +1328,7 @@ func remoteIP(r *http.Request) string {
 	return strings.Trim(host, "[]")
 }
 
+// allowLogin 对同一来源的登录尝试执行限流检查。
 func allowLogin(ip string) bool {
 	loginLimiter.Lock()
 	defer loginLimiter.Unlock()
@@ -1628,6 +1646,7 @@ func handleConsignSettle(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleConsignSettlements GET /api/consign/settlements?owner=&kind=&from=&to=
+// handleConsignSettlements 提供寄卖结算列表与结算数据保存。
 func handleConsignSettlements(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		writeError(w, 405, "方法不允许")

@@ -54,6 +54,7 @@ type LinkGroup struct {
 	ItemsTruncated bool `json:"items_truncated,omitempty"`
 }
 
+// createGroupTables 创建联单、成员和外部成交表，并幂等补齐旧库缺失列。
 func createGroupTables() error {
 	q := `
 CREATE TABLE IF NOT EXISTS link_groups (
@@ -105,6 +106,7 @@ CREATE INDEX IF NOT EXISTS idx_group_externals_group ON group_externals(group_id
 	return nil
 }
 
+// computeGroupStats 按联单成员与外部成交汇总销售额、货品成本、费用和利润。
 func computeGroupStats(items []Item, exts []GroupExternal) GroupStats {
 	var s GroupStats
 	alloc := groupAllocForItems(items)
@@ -195,6 +197,7 @@ func loadGroupItems(groupID int64, shopID int64) ([]Item, []int64, error) {
 	return items, ids, nil
 }
 
+// hydrateGroup 为联单补充本店成员、外部成交和按统一口径计算的统计。
 func hydrateGroup(g *LinkGroup, shopID int64) {
 	items, ids, err := loadGroupItems(g.ID, shopID)
 	if err != nil {
@@ -206,6 +209,7 @@ func hydrateGroup(g *LinkGroup, shopID int64) {
 	g.Stats = computeGroupStats(items, g.Externals)
 }
 
+// loadLinkGroup 按联单编号和店铺读取基础信息，再补齐成员与统计。
 func loadLinkGroup(id, sid int64) (LinkGroup, error) {
 	var g LinkGroup
 	err := db.QueryRow("SELECT id,title,note,settled_at,created_at,updated_at FROM link_groups WHERE id=? AND shop_id=?", id, sid).
@@ -217,6 +221,7 @@ func loadLinkGroup(id, sid int64) (LinkGroup, error) {
 	return g, nil
 }
 
+// writeGroupConflict 返回 409，并携带数据库中的最新联单供前端重新合并。
 func writeGroupConflict(w http.ResponseWriter, id, sid int64) {
 	g, err := loadLinkGroup(id, sid)
 	if err != nil {
@@ -357,6 +362,7 @@ func handleGroups(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// uniqueIDs 过滤非正数编号、去除重复项，并将批量上限限制为 200 条。
 func uniqueIDs(ids []int64) []int64 {
 	seen := map[int64]bool{}
 	out := []int64{}
@@ -372,6 +378,7 @@ func uniqueIDs(ids []int64) []int64 {
 	return out
 }
 
+// ensureGroupInShopTx 在事务内确认联单存在且属于当前店铺。
 func ensureGroupInShopTx(tx *sql.Tx, groupID, shopID int64) error {
 	var n int
 	if err := tx.QueryRow("SELECT COUNT(*) FROM link_groups WHERE id=? AND shop_id=?", groupID, shopID).Scan(&n); err != nil {
@@ -409,6 +416,7 @@ func setGroupItemsTx(tx *sql.Tx, groupID int64, ids []int64, shopID int64) error
 	return nil
 }
 
+// setGroupItems 在独立事务中重建联单成员，并忽略不存在或属于其它店铺的记录。
 func setGroupItems(groupID int64, ids []int64, shopID int64) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -445,6 +453,7 @@ type GroupExternal struct {
 // 兼容用户常说的「寄售 / 代买」，入库时统一成寄卖 / 代采，统计只认一套口径。
 var validSources = map[string]bool{"自采": true, "回收": true, "寄卖": true, "代采": true, "闲鱼": true}
 
+// normSource 将历史来源别名统一为标准值，未知来源返回空串。
 func normSource(v string) string {
 	v = strings.TrimSpace(v)
 	switch v {
@@ -515,6 +524,7 @@ func saveGroupExternalsTx(tx *sql.Tx, groupID, sid int64, list []GroupExternal, 
 	return nil
 }
 
+// saveGroupExternals 在独立事务中整体替换某类外部成交。
 func saveGroupExternals(groupID, sid int64, list []GroupExternal, kind string) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -527,6 +537,7 @@ func saveGroupExternals(groupID, sid int64, list []GroupExternal, kind string) e
 	return tx.Commit()
 }
 
+// createGroupTx 在调用方事务内插入联单并返回新编号。
 func createGroupTx(tx *sql.Tx, shopID int64, title, note, ts string) (int64, error) {
 	res, err := tx.Exec("INSERT INTO link_groups(shop_id, title, note, created_at, updated_at) VALUES(?,?,?,?,?)",
 		shopID, title, note, ts, ts)
@@ -1135,6 +1146,7 @@ func autoGroupForStandalone(itemID int64, product string, sid int64) int64 {
 	return gid
 }
 
+// ensureSaleGroup 将卖单和关联买入单并入同一联单，存在候选联单时复用并合并。
 func ensureSaleGroup(saleID int64, purchaseIDs []int64, title string, sid int64) (int64, error) {
 	if saleID <= 0 || len(purchaseIDs) == 0 {
 		return 0, nil

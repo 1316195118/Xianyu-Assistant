@@ -7,7 +7,7 @@ import { reactive, computed } from 'vue'
  * 用队列而不是单个对象：极端情况下连续触发多个确认时不会互相覆盖，
  * 会依次弹出、依次 resolve。
  */
-export const confirmState = reactive({ queue: [] })
+const confirmState = reactive({ queue: [] })
 
 let seq = 0
 

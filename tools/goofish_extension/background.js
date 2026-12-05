@@ -861,6 +861,11 @@ async function syncNow(force = false) {
       return { ok: false, heartbeatOK, message }
     } finally {
       syncing = null
+      // 是否提交 Cookie 只代表本次同步动作的结果，不代表当前连接状态。
+      // 冷却期、重复校验或浏览器暂时没有 Cookie 都可能让上面的角标变红，
+      // 但服务端旧凭证仍然可用；这里统一用实时连接结果收尾，避免面板
+      // 显示「当前可用」而工具栏仍挂着红 !。
+      try { await checkConnection() } catch (error) {}
     }
   })()
   return syncing

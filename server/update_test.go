@@ -13,6 +13,7 @@ import (
 	"testing"
 )
 
+// TestCompareVersions 验证比较、版本相关回归场景。
 func TestCompareVersions(t *testing.T) {
 	cases := []struct {
 		a, b string
@@ -32,6 +33,7 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
+// TestFixedPublicUpdateRepo 验证固定、公开、更新、仓库相关回归场景。
 func TestFixedPublicUpdateRepo(t *testing.T) {
 	newExtrasEnv(t)
 	setSetting("update_repo", "legacy/private")
@@ -87,6 +89,7 @@ func useUpdateAPI(t *testing.T, url string) {
 	t.Cleanup(func() { updateAPIBase = old })
 }
 
+// TestUpdateCheckFindsNewerRelease 验证更新、检查、finds、较新、release相关回归场景。
 func TestUpdateCheckFindsNewerRelease(t *testing.T) {
 	h := newExtrasEnv(t)
 	srv := mockReleaseAPI(t, "v9.9.9", []byte("\x7fELFfakebinary"), true, false)
@@ -113,6 +116,7 @@ func TestUpdateCheckFindsNewerRelease(t *testing.T) {
 	}
 }
 
+// TestUpdateCheckNoRelease 验证更新、检查、无、release相关回归场景。
 func TestUpdateCheckNoRelease(t *testing.T) {
 	h := newExtrasEnv(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +133,7 @@ func TestUpdateCheckNoRelease(t *testing.T) {
 	}
 }
 
+// TestUpdateApplyRejectsNonLinux 验证更新、应用、rejects、非、Linux相关回归场景。
 func TestUpdateApplyRejectsNonLinux(t *testing.T) {
 	h := newExtrasEnv(t)
 	oldOS := updateGOOS
@@ -141,6 +146,7 @@ func TestUpdateApplyRejectsNonLinux(t *testing.T) {
 	}
 }
 
+// TestUpdateProgressEndpoint 验证更新、进度、地址相关回归场景。
 func TestUpdateProgressEndpoint(t *testing.T) {
 	h := newExtrasEnv(t)
 	finishUpdateProgress("idle", "", "", 0)
@@ -166,6 +172,7 @@ func TestUpdateProgressEndpoint(t *testing.T) {
 	}
 }
 
+// TestUpdateApplyRejectsMissingDigest 验证更新、应用、rejects、缺失、摘要相关回归场景。
 func TestUpdateApplyRejectsMissingDigest(t *testing.T) {
 	h := newExtrasEnv(t)
 	body := []byte("\x7fELFfakebinary")
@@ -192,6 +199,7 @@ func TestUpdateApplyRejectsMissingDigest(t *testing.T) {
 	}
 }
 
+// TestUpdateApplyRejectsWrongDigest 验证更新、应用、rejects、错误、摘要相关回归场景。
 func TestUpdateApplyRejectsWrongDigest(t *testing.T) {
 	h := newExtrasEnv(t)
 	var srv *httptest.Server
@@ -228,6 +236,7 @@ func TestUpdateApplyRejectsWrongDigest(t *testing.T) {
 	}
 }
 
+// TestExpectedDigestFromCompanion 验证expected、摘要、来自、配套相关回归场景。
 func TestExpectedDigestFromCompanion(t *testing.T) {
 	body := []byte("hello")
 	srv := mockReleaseAPI(t, "v1.0.0", body, false, true)
@@ -246,6 +255,7 @@ func TestExpectedDigestFromCompanion(t *testing.T) {
 	}
 }
 
+// TestUpdateConfigProxyValidation 验证更新、config、代理、校验相关回归场景。
 func TestUpdateConfigProxyValidation(t *testing.T) {
 	h := newExtrasEnv(t)
 	setSetting("update_repo", "legacy/private")
@@ -272,6 +282,7 @@ func TestUpdateConfigProxyValidation(t *testing.T) {
 	}
 }
 
+// TestAssetURLUsesAPI 验证资源、URL、使用、接口相关回归场景。
 func TestAssetURLUsesAPI(t *testing.T) {
 	oldBase := updateAPIBase
 	updateAPIBase = "https://api.example.com"

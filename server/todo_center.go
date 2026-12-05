@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// createTodoCenterTables 创建质量快照等表，可重复执行。
 func createTodoCenterTables() error {
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS data_quality_snapshots (
@@ -27,6 +28,7 @@ CREATE INDEX IF NOT EXISTS idx_quality_snapshots_shop_date
 	return err
 }
 
+// saveQualitySnapshot 按店铺和日期写入当日快照，重复执行则覆盖。
 func saveQualitySnapshot(sid int64, health opsHealth) {
 	day := time.Now().Format("2006-01-02")
 	ts := nowStr()
@@ -48,6 +50,7 @@ type qualityTrendPoint struct {
 	Impact     float64 `json:"impact"`
 }
 
+// loadQualityTrend 读取最近若干天的质量趋势，参数越界时取 84 天。
 func loadQualityTrend(sid int64, days int) []qualityTrendPoint {
 	if days <= 0 || days > 365 {
 		days = 84
@@ -83,6 +86,7 @@ type todoCenterResult struct {
 	GeneratedAt string              `json:"generated_at"`
 }
 
+// handleOperationsTodos 汇总体检结果与待办清单返回给经营中心。
 func handleOperationsTodos(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -136,6 +140,7 @@ func handleOperationsTodos(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleOperationsQualityTrend 返回质量趋势点与实际生效的天数。
 func handleOperationsQualityTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")

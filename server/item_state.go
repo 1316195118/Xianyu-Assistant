@@ -42,6 +42,7 @@ func itemIDFromPath(r *http.Request, suffix string) int64 {
 	return n
 }
 
+// handleAttachmentSettle 把指定记录的附件标记为已结算状态。
 func handleAttachmentSettle(w http.ResponseWriter, r *http.Request) {
 	if id := itemIDFromPath(r, "settle"); id > 0 {
 		handleItemSettle(w, r, id)
@@ -50,6 +51,7 @@ func handleAttachmentSettle(w http.ResponseWriter, r *http.Request) {
 	writeError(w, 400, "无效 id")
 }
 
+// handleAttachmentDiscard 把指定记录的附件标记为弃置状态。
 func handleAttachmentDiscard(w http.ResponseWriter, r *http.Request) {
 	if id := itemIDFromPath(r, "discard"); id > 0 {
 		handleItemDiscard(w, r, id)
@@ -59,15 +61,18 @@ func handleAttachmentDiscard(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleItemSettle POST /api/records/{id}/settle  {"on":true|false}
+// handleItemSettle 结算指定记录，并触发关联数据状态更新。
 func handleItemSettle(w http.ResponseWriter, r *http.Request, id int64) {
 	setItemFlag(w, r, id, "settle")
 }
 
 // handleItemDiscard POST /api/records/{id}/discard {"on":true|false}
+// handleItemDiscard 弃置指定记录，并保留可恢复的历史数据。
 func handleItemDiscard(w http.ResponseWriter, r *http.Request, id int64) {
 	setItemFlag(w, r, id, "discard")
 }
 
+// setItemFlag 按 kind 写入单个记录的标记位，并把最新状态写回。
 func setItemFlag(w http.ResponseWriter, r *http.Request, id int64, kind string) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")

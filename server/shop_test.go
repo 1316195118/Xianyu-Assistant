@@ -26,6 +26,7 @@ func createTestShop(t *testing.T, name string) int64 {
 	return id
 }
 
+// doShopReq 以指定店铺身份发请求，返回响应记录器。
 func doShopReq(t *testing.T, h http.Handler, method, path string, body interface{}, shop int64) *httptest.ResponseRecorder {
 	t.Helper()
 	var req *http.Request
@@ -53,6 +54,7 @@ func mapOf(t *testing.T, w *httptest.ResponseRecorder) map[string]interface{} {
 	return m
 }
 
+// itemIDsOf 从接口响应里取出记录 id 列表。
 func itemIDsOf(m map[string]interface{}) []int64 {
 	ids := []int64{}
 	arr, _ := m["items"].([]interface{})
@@ -66,6 +68,7 @@ func itemIDsOf(m map[string]interface{}) []int64 {
 	return ids
 }
 
+// namesOf 把指定字段的商品名收集成集合，便于断言包含关系。
 func namesOf(m map[string]interface{}, key string) map[string]bool {
 	out := map[string]bool{}
 	arr, _ := m[key].([]interface{})
@@ -88,6 +91,7 @@ func contains(ids []int64, want int64) bool {
 	return false
 }
 
+// TestShopIsolation 验证店铺、隔离相关回归场景。
 func TestShopIsolation(t *testing.T) {
 	h := newExtrasEnv(t)
 	if err := createGroupTables(); err != nil {

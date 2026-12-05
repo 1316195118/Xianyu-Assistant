@@ -35,6 +35,7 @@ import (
 // gfSilentHTTPClient 用 Chrome TLS 指纹 + HTTP/2 的客户端（懒加载单例）。
 var gfSilentTr *http2.Transport
 
+// gfSilentClient 创建用于后台会话保活的闲鱼请求客户端。
 func gfSilentClient() *http.Client {
 	if gfSilentTr == nil {
 		gfSilentTr = &http2.Transport{
@@ -80,6 +81,8 @@ func gfParseCookieKV(raw string) map[string]string {
 	}
 	return m
 }
+
+// gfJoinCookieKV 将键值对追加到 Cookie 请求头，并替换同名值。
 func gfJoinCookieKV(m map[string]string) string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

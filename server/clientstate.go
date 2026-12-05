@@ -39,6 +39,7 @@ type clientStateItem struct {
 	UpdatedAt string          `json:"updated_at"`
 }
 
+// createClientStateTable 创建按店铺和客户端隔离的界面状态存储表。
 func createClientStateTable() error {
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS client_state (
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS client_state (
 	return nil
 }
 
+// validClientStateScope 校验客户端状态作用域是否属于允许的界面字段。
 func validClientStateScope(s string) bool {
 	return s == clientStateScopeDraft || s == clientStateScopePrefs
 }
@@ -72,6 +74,7 @@ func usableClientStateBody(raw json.RawMessage) ([]byte, bool) {
 	return trimmed, true
 }
 
+// handleClientState 读取或写入当前店铺与客户端的界面偏好状态。
 func handleClientState(w http.ResponseWriter, r *http.Request) {
 	sid := shopID(r)
 	q := r.URL.Query()

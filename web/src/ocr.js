@@ -2,10 +2,10 @@
 import { api } from './api'
 import { salvageFields } from './salvage.js'
 
-export { salvageFields } from './salvage.js'
 
 let workerPromise = null
 
+// getWorker 懒加载并复用 OCR worker，失败时清空以便重试。
 async function getWorker(onProgress) {
   if (!workerPromise) {
     workerPromise = (async () => {
@@ -80,6 +80,7 @@ async function recognizeTimeRegion(worker, file, onProgress) {
   return (data?.text || '').trim()
 }
 
+// recognizeSliced 把超长截图分段识别再拼接，避免下半部分丢失。
 async function recognizeSliced(worker, file, onProgress) {
   const img = await loadImage(file)
   const w = img.naturalWidth
@@ -188,6 +189,7 @@ export async function localRecognize(file, onProgress) {
   return { fields: best.merged, rawText, salvaged, sliced }
 }
 
+// releaseOCR 释放 OCR worker 与语言包占用的内存。
 export async function releaseOCR() {
   if (workerPromise) {
     try { (await workerPromise).terminate() } catch (e) { /* ignore */ }

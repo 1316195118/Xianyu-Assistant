@@ -76,6 +76,7 @@ func siteOriginFromDB() string {
 	return ""
 }
 
+// refreshSiteOriginCache 更新对外访问地址的进程内缓存。
 func refreshSiteOriginCache(v string) {
 	siteOriginCache.Store(v)
 }
@@ -91,6 +92,7 @@ func effectiveSiteOrigin() string {
 	return ""
 }
 
+// siteOriginEnv 读取并规范化 SITE_ORIGIN；配置无效时返回空值。
 func siteOriginEnv() string {
 	if v, err := normalizeSiteOrigin(os.Getenv("SITE_ORIGIN")); err == nil {
 		return v
@@ -98,6 +100,7 @@ func siteOriginEnv() string {
 	return ""
 }
 
+// siteOriginSource 返回当前对外访问地址来自数据库、环境变量还是请求推断。
 func siteOriginSource() string {
 	if siteOriginFromDB() != "" {
 		return "db"
@@ -108,6 +111,7 @@ func siteOriginSource() string {
 	return "auto"
 }
 
+// resetSiteOriginCacheForTest 重置对外访问地址缓存，供测试隔离状态。
 func resetSiteOriginCacheForTest() {
 	siteOriginCache = atomic.Value{}
 	siteOriginOnce = sync.Once{}
@@ -123,6 +127,7 @@ func getSetting(key string) string {
 	return v
 }
 
+// setSetting 写入或覆盖一个应用设置项。
 func setSetting(key, value string) error {
 	_, err := db.Exec("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value)
 	return err
@@ -162,6 +167,7 @@ func effectiveOCRConfig() (base, key, model string) {
 	return
 }
 
+// maskKey 遮罩 API 密钥中间字符，只保留前后四位供用户核对。
 func maskKey(k string) string {
 	if k == "" {
 		return ""
@@ -172,6 +178,7 @@ func maskKey(k string) string {
 	return k[:4] + strings.Repeat("*", 6) + k[len(k)-4:]
 }
 
+// handleSettings 读取或更新识别、备份、访问地址等全局设置，并隐藏敏感密钥。
 func handleSettings(w http.ResponseWriter, r *http.Request) {
 	if !isGlobalAdmin(r) {
 		writeError(w, 403, "系统设置需要全局管理员登录")
@@ -271,8 +278,8 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleSettingsTest 用当前生效配置发一个最小文本请求，验证端点/Key/模型
-func handleSettingsTest(w http.ResponseWriter, r *http.Request) {
+// handleSettingsVerify 用当前生效配置发一个最小文本请求，验证端点、密钥和模型。
+func handleSettingsVerify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "method not allowed")
 		return
@@ -365,6 +372,7 @@ func handleTags(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleTagByID 删除指定运费标签，并保留历史记录中已有的标签文本。
 func handleTagByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "DELETE" {
 		writeError(w, 405, "method not allowed")

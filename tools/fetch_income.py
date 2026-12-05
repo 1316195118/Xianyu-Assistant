@@ -6,6 +6,7 @@ from mtop_client import call
 
 MONTHS = ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']
 
+# fetch_all 翻页拉取指定日期区间的货款收入明细，最多 40 页。
 def fetch_all(frm, to):
     out, page = [], 1
     while page <= 40:

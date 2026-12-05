@@ -32,8 +32,16 @@ const shopName = computed(() => (shops.value.find(s => s.id === activeId.value) 
 let seq = 0
 const num = (v) => Number(v) || 0
 const hasShip = (v) => num(v) > 0.1
+// round2 将金额四舍五入到分。
 const round2 = (v) => Math.round(v * 100) / 100
+// veilHeight 返回缩略图上蒙层的剩余高度：识别到多少，蒙层就退掉多少。
+function veilHeight(r) {
+  if (r.state === 'done') return 0
+  if (r.state === 'running') return Math.max(0, 100 - (Number(r.progress) || 0))
+  return 100
+}
 
+// addFiles 过滤出图片并按上限加入待识别队列。
 function addFiles(fileList) {
   const files = Array.from(fileList || []).filter((f) => /^image\//.test(f.type))
   hint.value = ''
@@ -62,6 +70,7 @@ function removeRow(r) {
   rows.value = rows.value.filter((x) => x.key !== r.key)
 }
 
+// applyOcr 把识别结果填进对应行的字段。
 function applyOcr(r, d) {
   r.side = d.side === 'sell' ? 'sell' : 'buy'
   r.product = String(d.product || '').trim()
@@ -80,6 +89,7 @@ function applyOcr(r, d) {
 const imgRows = computed(() => rows.value.filter((r) => r.file))
 // 全是图片时说「张」，混了网页数据就说「条」
 const unit = computed(() => (rows.value.length && imgRows.value.length === rows.value.length) ? '张' : '条')
+// start 启动当前异步任务。
 async function start() {
   if (!imgRows.value.length || running.value) return
   step.value = 'run'
@@ -101,8 +111,10 @@ async function start() {
   running.value = false
   await goReview()
 }
+// stopRun 让正在跑的批量识别在下一张前停下。
 function stopRun() { aborted.value = true }
 
+// goReview 标记识别成功的行并查重，进入导入前复核。
 async function goReview() {
   const done = rows.value.filter((r) => r.state === 'done')
   if (!done.length) { step.value = 'pick'; hint.value = '这一批都没识别成功，可以换「视觉大模型」引擎再试'; return }
@@ -148,6 +160,7 @@ const netOf = (r) => {
   return Math.max(0, round2(num(r.price) - num(r.shipping) - num(r.fee) - num(r.wuyou)))
 }
 
+// payloadOf 把一行识别结果组装成记录提交体。
 function payloadOf(r) {
   const price = num(r.price), ship = num(r.shipping)
   const base = {
@@ -173,6 +186,7 @@ function payloadOf(r) {
   }
 }
 
+// doImport 逐条提交选中行，统计成功与失败数量。
 async function doImport() {
   const list = pickedRows.value
   if (!list.length || importing.value) return
@@ -257,11 +271,13 @@ function parseJson() {
   goReview()
 }
 
+// close 关闭当前浮层或对话框。
 function close() {
   if (importing.value || running.value) return
   rows.value.forEach((r) => { try { URL.revokeObjectURL(r.thumb) } catch (e) { /* ignore */ } })
   emit('close')
 }
+// onEscKey 在按下 Escape 时关闭批量导入对话框。
 const onEscKey = (e) => { if (e.key === 'Escape') close() }
 onMounted(() => document.addEventListener('keydown', onEscKey))
 
@@ -335,8 +351,16 @@ onUnmounted(() => {
           </div>
           <div class="bi-queue">
             <div v-for="(r, i) in rows" :key="r.key" class="bi-qrow">
-              <img :src="r.thumb" :alt="`正在识别的订单截图 ${i + 1}`"
-                   class="bi-qthumb" width="30" height="38" decoding="async" />
+              <!-- 进度用蒙层从下往上退去表示：退到哪，缩略图就亮到哪 -->
+              <span class="bi-qthumb-wrap" :class="r.state">
+                <img :src="r.thumb" :alt="`正在识别的订单截图 ${i + 1}`"
+                     class="bi-qthumb" width="30" height="38" decoding="async" />
+                <i v-if="r.state !== 'done'" class="bi-qveil" :style="{ height: veilHeight(r) + '%' }"></i>
+                <svg v-else class="bi-qcheck" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="4 12.5 9.5 18 20 6.5" />
+                </svg>
+              </span>
               <span class="bi-qname">第 {{ i + 1 }} 张</span>
               <span class="bi-qstate" :class="r.state">
                 <template v-if="r.state === 'pending'">等待</template>

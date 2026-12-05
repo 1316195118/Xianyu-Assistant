@@ -34,6 +34,7 @@ FILES = (
 )
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     tmp = OUTPUT + ".tmp"

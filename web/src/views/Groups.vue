@@ -13,10 +13,12 @@ const props = defineProps({
   focusGroupId: { type: Number, default: null }
 })
 const emit = defineEmits(['notify', 'edit', 'view', 'focused', 'goto-settings'])
+// profitRateLabel 格式化联单利润率显示文本。
 function profitRateLabel(stats) {
   const sales = Number(stats?.sales) || 0
   return sales > 0 ? (Number(stats?.profit_rate) || 0).toFixed(1) + '%' : '—'
 }
+// profitRateTone 根据利润率正负返回对应视觉色调。
 function profitRateTone(stats) {
   const sales = Number(stats?.sales) || 0
   const rate = Number(stats?.profit_rate) || 0
@@ -53,14 +55,18 @@ async function openDetail(g) {
     detailLoading.value = false
   }
 }
+// viewRow 打开指定记录进入只读查看流程。
 function viewRow(row) {
   if (!row || row.external || !row.item) return
   // 不关联单详情：关单据返回来要落在详情里，而不是被弹回联单列表。
   // 单据浮层用 .is-over-sheet 提到详情之上（见 style.css）。
   emit('view', row.item)
 }
+// settleFromDetail 对联单执行结算或取消结算。
 async function settleFromDetail(g) { await toggleSettle(g); detailGroup.value = null }
+// editFromDetail 从详情面板进入联单编辑。
 function editFromDetail(g) { detailGroup.value = null; openEdit(g) }
+// delFromDetail 从详情面板删除联单。
 async function delFromDetail(g) { detailGroup.value = null; await del(g) }
 
 // ---------- 分享：给朋友看的只读清单（挂在联单里，每张联单一条链接） ----------
@@ -76,6 +82,7 @@ const shareIsPrivate = computed(() => {
   return /^https?:\/\/(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost|\[::1\])/i.test(u)
 })
 
+// openShare 读取并展开指定联单的公开分享链接。
 async function openShare(g) {
   shareGroup.value = g
   shareOpen.value = true
@@ -90,6 +97,7 @@ async function openShare(g) {
   }
 }
 
+// createShare 为联单创建或轮换公开分享令牌。
 async function createShare() {
   if (shareBusy.value || !shareGroup.value) return
   shareBusy.value = true
@@ -104,6 +112,7 @@ async function createShare() {
   }
 }
 
+// stopShare 撤销联单公开分享链接。
 async function stopShare() {
   const ok = await confirm({
     title: '停止分享',
@@ -124,6 +133,7 @@ async function stopShare() {
   }
 }
 
+// copyShareLink 将联单公开链接复制到剪贴板。
 async function copyShareLink() {
   const ok = await copyText(shareInfo.value.url)
   emit('notify', ok ? '链接已复制' : '复制失败，请长按链接手动复制', !ok)
@@ -144,6 +154,7 @@ const pickedInfo = ref({})
 let searchTimer = null
 
 let lastLoadedAt = 0
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   lastLoadedAt = Date.now()
   loading.value = true; error.value = ''
@@ -182,6 +193,7 @@ const sortedGroups = computed(() => {
 })
 const selectedCount = computed(() => form.item_ids.length)
 
+// rememberItem 按编号缓存成员记录，供联单详情快速读取。
 function rememberItem(it) {
   if (!it || !it.id) return
   pickedInfo.value[it.id] = { product: String(it.product || '').trim(), kind: it.kind }
@@ -198,7 +210,9 @@ const suggestedTitle = computed(() => {
   const base = uniq[0].length > 16 ? uniq[0].slice(0, 16) + '…' : uniq[0]
   return `${base} 等 ${ids.length} 件`
 })
+// roleOf 根据记录买卖字段返回买进、卖出或完整记录角色。
 const roleOf = (it) => it.kind === 'purchase' ? '买单' : '卖单'
+// roleClass 返回记录角色对应的样式类名。
 const roleClass = (it) => it.kind === 'purchase' ? 'badge-buy' : 'badge-sell'
 
 // 联单卡片里的展示行：真实明细 + 本联单自己的外部成交。
@@ -263,6 +277,7 @@ function groupSource(g) {
 // 对方昵称：买单看卖家、卖单看买家（与明细列表保持一致）
 const counterpartyOf = (it) => String((it.has_sell ? it.sell_counterparty : it.buy_counterparty) || '').trim()
 
+// openCreate 初始化并打开新建联单编辑器。
 function openCreate() {
   editingId.value = null
   expectedGroupUpdatedAt.value = ''
@@ -285,6 +300,7 @@ async function scrollToEditor() {
   const y = el.getBoundingClientRect().top + window.scrollY - 84
   window.scrollTo({ top: Math.max(y, 0), behavior: 'smooth' })
 }
+// openEdit 载入联单成员和外部成交并打开编辑器。
 async function openEdit(g) {
   if (blockIfSettled(g, '修改')) return
   // 列表是瘦身数据：编辑要基于完整单据，先按 id 补拉（拿不到就退回当前数据）
@@ -313,6 +329,7 @@ async function openEdit(g) {
     }
   }
 }
+// closeEditor 在无未保存修改或用户确认后关闭联单编辑器。
 async function closeEditor() {
   if (extDirty.value.sell || extDirty.value.buy) {
     const ok = await confirm({
@@ -335,7 +352,9 @@ const externalsBuy = ref([])  // 外部买入
 const extSaving = ref('')
 const extDirty = ref({ sell: false, buy: false })
 
+// extList 返回编辑器当前类型的外部成交列表。
 const extList = (key) => (key === 'buy' ? externalsBuy.value : externals.value)
+// mapExternal 将服务端外部成交字段映射为编辑器表单。
 const mapExternal = (e) => ({
   id: e.id,
   product: e.product || '',
@@ -345,6 +364,7 @@ const mapExternal = (e) => ({
   time: String(e.time || '').slice(0, 10),
   note: e.note || ''
 })
+// applyExternals 将表单中的外部成交写回编辑器状态。
 function applyExternals(list) {
   externals.value = (list || []).filter(e => e.kind !== 'buy').map(mapExternal)
   externalsBuy.value = (list || []).filter(e => e.kind === 'buy').map(mapExternal)
@@ -357,7 +377,9 @@ function applyExternalBlock(list, key) {
   if (isBuy) externalsBuy.value = next
   else externals.value = next
 }
+// markExtDirty 标记某类外部成交存在未保存修改。
 function markExtDirty(key) { extDirty.value[key === 'buy' ? 'buy' : 'sell'] = true }
+// addExternal 追加一条空白外部买入或卖出。
 function addExternal(key) {
   extList(key).push({
     id: 0, product: '', amount: null, quantity: 1,
@@ -365,6 +387,7 @@ function addExternal(key) {
   })
   markExtDirty(key)
 }
+// removeExternal 删除指定外部成交并标记待保存。
 function removeExternal(key, i) { extList(key).splice(i, 1); markExtDirty(key) }
 
 // 每块自己的「保存」：只替换这一块，不碰标题、不碰成员、也不碰另一块。
@@ -435,6 +458,7 @@ const extBlocks = computed(() => [
   }
 ])
 
+// normExternals 清理外部成交空行、金额和文本后供提交。
 function normExternals(list) {
   return list
     .filter(e => String(e.product || '').trim() || Number(e.amount) > 0)
@@ -449,6 +473,7 @@ function normExternals(list) {
       source: String(e.source || '')
     }))
 }
+// externalError 返回外部成交表单第一条校验错误。
 function externalError() {
   for (const b of extBlocks.value) {
     for (const e of b.items) {
@@ -461,6 +486,7 @@ function externalError() {
   return ''
 }
 
+// loadCandidates 按当前搜索条件读取可加入联单的记录。
 async function loadCandidates() {
   // 搜索是防抖触发的，先发的请求可能后到；只认最后一次，避免旧候选盖掉新结果
   const seq = ++candSeq
@@ -482,8 +508,11 @@ async function loadCandidates() {
     if (seq === candSeq) candidateLoading.value = false
   }
 }
+// onSearchInput 防抖刷新联单候选搜索。
 function onSearchInput() { clearTimeout(searchTimer); searchTimer = setTimeout(loadCandidates, 300) }
+// onTitleInput 将标题修改标记为未保存状态。
 function onTitleInput() { if (!q.value.trim()) { clearTimeout(searchTimer); searchTimer = setTimeout(loadCandidates, 400) } }
+// toggleSelect 切换一条候选记录是否加入联单。
 function toggleSelect(id) {
   const i = form.item_ids.indexOf(id)
   if (i >= 0) { form.item_ids.splice(i, 1); selectedMap.value[id] = false }
@@ -493,6 +522,7 @@ function toggleSelect(id) {
     if (c) rememberItem(c.item)
   }
 }
+// autoMatch 自动选择同名买卖记录组成联单候选。
 function autoMatch() {
   // 一键把同名 / 高相似候选加入（相似度 ≥ 80）
   let n = 0
@@ -503,6 +533,7 @@ function autoMatch() {
   }
   emit('notify', n ? `已自动匹配 ${n} 条同名/高相似记录` : '没有找到高相似记录，请手动搜索选择')
 }
+// save 保存当前编辑内容并处理失败状态。
 async function save() {
   if (saving.value || extSaving.value) return
   if (!form.title.trim()) { emit('notify', '请填写联单标题', true); return }
@@ -536,6 +567,7 @@ async function save() {
   finally { saving.value = false }
 }
 
+// handleGroupConflict 收到乐观锁冲突后载入最新联单并提示用户复核。
 async function handleGroupConflict(err) {
   if (err?.status !== 409 || err?.data?.code !== 'conflict') return false
   const ok = await confirm({
@@ -551,6 +583,7 @@ async function handleGroupConflict(err) {
   }
   return true
 }
+// del 删除当前选中的数据。
 async function del(g) {
   if (blockIfSettled(g, '删除')) return
   const ok = await confirm({
@@ -570,6 +603,7 @@ async function del(g) {
     load()
   } catch (e) { emit('notify', '删除失败：' + e.message, true) }
 }
+// isSettled 判断联单是否已经结算。
 const isSettled = (g) => !!g.settled_at
 const heroStats = computed(() => {
   let settled = 0
@@ -587,6 +621,7 @@ const stampDate = (s) => {
   const d = String(s || '').replace('T', ' ').slice(0, 10).replace(/-/g, '.')
   return d || '已结清'
 }
+// toggleSettle 按当前状态标记或取消联单结算。
 async function toggleSettle(g) {
   try {
     const r = await api.settleGroup(g.id, !isSettled(g))

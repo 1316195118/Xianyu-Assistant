@@ -19,16 +19,19 @@ type auditCapture struct {
 
 type auditContextKey struct{}
 
+// auditCaptureFromRequest 从请求上下文读取并初始化审计采集器。
 func auditCaptureFromRequest(r *http.Request) *auditCapture {
 	value, _ := r.Context().Value(auditContextKey{}).(*auditCapture)
 	return value
 }
 
+// withAuditCapture 将审计采集器挂到请求上下文，供业务处理器补充实体和变更。
 func withAuditCapture(r *http.Request) (*http.Request, *auditCapture) {
 	audit := &auditCapture{}
 	return r.WithContext(context.WithValue(r.Context(), auditContextKey{}, audit)), audit
 }
 
+// setAudit 向当前请求的审计快照写入操作实体、动作或变更详情。
 func setAudit(r *http.Request, action, entityType string, entityID int64, summary string, detail map[string]interface{}) {
 	audit := auditCaptureFromRequest(r)
 	if audit == nil {
@@ -51,6 +54,7 @@ func setAudit(r *http.Request, action, entityType string, entityID int64, summar
 	}
 }
 
+// createAuditTable 创建操作审计表及常用查询索引。
 func createAuditTable() error {
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS operation_audit (
@@ -73,6 +77,7 @@ CREATE INDEX IF NOT EXISTS idx_operation_audit_entity
 	return err
 }
 
+// auditActor 返回当前会话的操作者和权限角色。
 func auditActor(r *http.Request) string {
 	role := "店铺会话"
 	if isGlobalAdmin(r) {
@@ -90,6 +95,7 @@ func auditActor(r *http.Request) string {
 	return role + " · 设备 " + device
 }
 
+// inferAuditEntity 根据请求路径推断审计对象类型和编号。
 func inferAuditEntity(path string) (string, int64) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) < 2 || parts[0] != "api" {
@@ -123,6 +129,7 @@ func inferAuditEntity(path string) (string, int64) {
 	return entity, entityID
 }
 
+// writeRequestAudit 将成功的写请求和采集到的变更写入审计表。
 func writeRequestAudit(r *http.Request, status int) {
 	if status < 200 || status >= 300 || !isWriteMethod(r.Method) || !shouldAuditRequest(r.URL.Path) {
 		return
@@ -160,6 +167,7 @@ func writeRequestAudit(r *http.Request, status int) {
 	}
 }
 
+// shouldAuditRequest 判断写请求是否需要生成审计记录。
 func shouldAuditRequest(path string) bool {
 	if noBroadcastWrites[path] {
 		return false
@@ -180,6 +188,7 @@ type operationAuditRow struct {
 	CreatedAt  string                 `json:"created_at"`
 }
 
+// handleOperationsAudit 分页查询经营中心操作审计记录。
 func handleOperationsAudit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
@@ -220,6 +229,7 @@ func handleOperationsAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"items": items, "limit": limit})
 }
 
+// auditItemChanges 对比记录写入前后的关键字段并生成变更摘要。
 func auditItemChanges(r *http.Request, before, after Item) {
 	changes := map[string]interface{}{}
 	add := func(name string, oldValue, newValue interface{}) {

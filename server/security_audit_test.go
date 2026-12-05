@@ -25,6 +25,7 @@ func globalAdminCookie() *http.Cookie {
 	}
 }
 
+// ensureSecondShop 保证存在第二家店，供跨店越权用例使用。
 func ensureSecondShop(t *testing.T) {
 	t.Helper()
 	ts := nowStr()
@@ -35,6 +36,7 @@ func ensureSecondShop(t *testing.T) {
 	}
 }
 
+// setShopPassword 给指定店铺写入密码哈希，模拟已设密码的店。
 func setShopPassword(t *testing.T, shop int64, password string) {
 	t.Helper()
 	hash, err := hashPassword(password, "")
@@ -55,6 +57,7 @@ func insertShopItem(t *testing.T, shop int64, product string) int64 {
 	return id
 }
 
+// TestPasswordBootstrapCannotBypassShopPassword 验证密码、引导、不能、bypass、店铺、密码相关回归场景。
 func TestPasswordBootstrapCannotBypassShopPassword(t *testing.T) {
 	h := newExtrasEnv(t)
 	setShopPassword(t, defaultShopID, "shop-pass")
@@ -74,6 +77,7 @@ func TestPasswordBootstrapCannotBypassShopPassword(t *testing.T) {
 	}
 }
 
+// TestShopSessionCannotReadAllShops 验证店铺、会话、不能、读取、全部、店铺相关回归场景。
 func TestShopSessionCannotReadAllShops(t *testing.T) {
 	h := newExtrasEnv(t)
 	ensureSecondShop(t)
@@ -104,6 +108,7 @@ func TestShopSessionCannotReadAllShops(t *testing.T) {
 	}
 }
 
+// TestBatchUpdateCannotCrossShop 验证批量、更新、不能、cross、店铺相关回归场景。
 func TestBatchUpdateCannotCrossShop(t *testing.T) {
 	h := newExtrasEnv(t)
 	ensureSecondShop(t)
@@ -136,6 +141,7 @@ func itemNote(t *testing.T, id int64) string {
 	return note
 }
 
+// TestGroupDeleteCannotClearOtherShopMembers 验证联单、删除、不能、清除、其它、店铺、成员相关回归场景。
 func TestGroupDeleteCannotClearOtherShopMembers(t *testing.T) {
 	h := newExtrasEnv(t)
 	ensureSecondShop(t)
@@ -171,6 +177,7 @@ func strconvInt64(v int64) string {
 	return strconv.FormatInt(v, 10)
 }
 
+// TestExportOnlyContainsCurrentShopMonthlyTarget 验证导出、仅、contains、当前、店铺、每月、目标相关回归场景。
 func TestExportOnlyContainsCurrentShopMonthlyTarget(t *testing.T) {
 	h := newExtrasEnv(t)
 	_ = h
@@ -206,6 +213,7 @@ func TestExportOnlyContainsCurrentShopMonthlyTarget(t *testing.T) {
 	}
 }
 
+// TestShopSessionCannotChangeGlobalSettingsOrUpdates 验证店铺、会话、不能、更改、全局、设置、或、更新相关回归场景。
 func TestShopSessionCannotChangeGlobalSettingsOrUpdates(t *testing.T) {
 	h := newExtrasEnv(t)
 	setShopPassword(t, defaultShopID, "shop-pass")
@@ -217,7 +225,7 @@ func TestShopSessionCannotChangeGlobalSettingsOrUpdates(t *testing.T) {
 	}{
 		{"GET", "/api/settings", nil},
 		{"PUT", "/api/settings", map[string]string{"ocr_api_base": "http://attacker.test/v1"}},
-		{"POST", "/api/settings/test", nil},
+		{"POST", "/api/settings/verify", nil},
 		{"GET", "/api/update/check", nil},
 	} {
 		w := doExtrasReq(h, tc.method, tc.path, tc.body, cookie)
@@ -227,6 +235,7 @@ func TestShopSessionCannotChangeGlobalSettingsOrUpdates(t *testing.T) {
 	}
 }
 
+// TestImportSettingsUsesCurrentShopWhitelist 验证导入、设置、使用、当前、店铺、白名单相关回归场景。
 func TestImportSettingsUsesCurrentShopWhitelist(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("BACKUP_DIR", tmp)
@@ -275,6 +284,7 @@ func TestImportSettingsUsesCurrentShopWhitelist(t *testing.T) {
 	}
 }
 
+// TestReplaceImportClearsAndUndoRestoresCurrentShopGroups 验证替换、导入、清除、与、undo、恢复、当前、店铺、联单相关回归场景。
 func TestReplaceImportClearsAndUndoRestoresCurrentShopGroups(t *testing.T) {
 	t.Setenv("BACKUP_DIR", t.TempDir())
 	h := newExtrasEnv(t)
@@ -353,6 +363,7 @@ func TestReplaceImportClearsAndUndoRestoresCurrentShopGroups(t *testing.T) {
 	}
 }
 
+// TestLoginBodyLimitReturns413 验证登录、请求体、限制、返回 413相关回归场景。
 func TestLoginBodyLimitReturns413(t *testing.T) {
 	h := newExtrasEnv(t)
 	hash, _ := hashPassword("admin-pass", "")
@@ -369,6 +380,7 @@ func TestLoginBodyLimitReturns413(t *testing.T) {
 	}
 }
 
+// TestTrustedProxyHeadersOnlyUsedFromConfiguredCIDR 验证trusted、代理、请求头、仅、已使用、来自、已配置、CIDR相关回归场景。
 func TestTrustedProxyHeadersOnlyUsedFromConfiguredCIDR(t *testing.T) {
 	t.Setenv("TRUSTED_PROXY_CIDRS", "10.0.0.0/24")
 	resetTrustedProxyCacheForTest()
@@ -389,6 +401,7 @@ func TestTrustedProxyHeadersOnlyUsedFromConfiguredCIDR(t *testing.T) {
 	}
 }
 
+// TestCSPDisallowsInlineScripts 验证CSP、disallows、内联、scripts相关回归场景。
 func TestCSPDisallowsInlineScripts(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/", nil)

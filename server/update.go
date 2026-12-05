@@ -79,6 +79,7 @@ var updateProgress = struct {
 	info updateProgressInfo
 }{}
 
+// beginUpdateProgress 以原子方式取得更新锁，并初始化本次更新的进度状态。
 func beginUpdateProgress(from string) bool {
 	updateProgress.Lock()
 	defer updateProgress.Unlock()
@@ -92,6 +93,7 @@ func beginUpdateProgress(from string) bool {
 	return true
 }
 
+// setUpdateStage 更新当前阶段的文案和百分比，同时修改进度时间戳。
 func setUpdateStage(stage, message string, percent int) {
 	updateProgress.Lock()
 	defer updateProgress.Unlock()
@@ -109,6 +111,7 @@ func setUpdateStage(stage, message string, percent int) {
 	updateProgress.info.UpdatedAt = nowStr()
 }
 
+// setUpdateDownloadProgress 根据已下载字节数计算整体下载百分比。
 func setUpdateDownloadProgress(done, total int64) {
 	updateProgress.Lock()
 	defer updateProgress.Unlock()
@@ -133,6 +136,7 @@ func setUpdateDownloadProgress(done, total int64) {
 	updateProgress.info.UpdatedAt = nowStr()
 }
 
+// finishUpdateProgress 结束本次更新并记录最终阶段、错误和百分比。
 func finishUpdateProgress(stage, message, errText string, percent int) {
 	updateProgress.Lock()
 	defer updateProgress.Unlock()
@@ -144,12 +148,14 @@ func finishUpdateProgress(stage, message, errText string, percent int) {
 	updateProgress.info.UpdatedAt = nowStr()
 }
 
+// updateProgressSnapshot 返回加锁后的更新进度副本，供前端轮询读取。
 func updateProgressSnapshot() updateProgressInfo {
 	updateProgress.Lock()
 	defer updateProgress.Unlock()
 	return updateProgress.info
 }
 
+// handleUpdateProgress 提供当前自更新进度和运行状态。
 func handleUpdateProgress(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, 405, "method not allowed")
@@ -175,6 +181,7 @@ func updateHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: tr}
 }
 
+// updateProxy 读取用于访问 GitHub 的自定义 HTTP 代理地址。
 func updateProxy() string { return strings.TrimSpace(getSetting("update_proxy")) }
 
 var errNoRelease = errors.New("no release")
@@ -196,10 +203,12 @@ type ghRelease struct {
 	Assets      []ghAsset `json:"assets"`
 }
 
+// updateRepoName 返回固定的公开 Release 仓库名。
 func updateRepoName() string {
 	return defaultUpdateRepo
 }
 
+// ghRequest 构造 GitHub API 请求，并附加可选令牌与统一 User-Agent。
 func ghRequest(method, path string) (*http.Request, error) {
 	req, err := http.NewRequest(method, updateAPIBase+path, nil)
 	if err != nil {
@@ -211,6 +220,7 @@ func ghRequest(method, path string) (*http.Request, error) {
 	return req, nil
 }
 
+// fetchLatestRelease 从固定 GitHub 仓库读取最新正式 Release。
 func fetchLatestRelease() (*ghRelease, error) {
 	req, err := ghRequest(http.MethodGet, "/repos/"+updateRepoName()+"/releases/latest")
 	if err != nil {
@@ -280,6 +290,7 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
+// pickAsset 按当前操作系统和架构选择可安装的 Release 二进制。
 func pickAsset(rel *ghRelease) (ghAsset, bool) {
 	want := updateAssetLinux
 	if updateGOOS == "windows" {
@@ -403,7 +414,7 @@ func handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := filepath.Dir(exe)
 	tmpDir := filepath.Join(dir, ".update")
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
 		fail(500, "创建更新目录失败：可能是容器内没有写权限")
 		return
 	}
@@ -468,6 +479,7 @@ type progressWriter struct {
 	callback func(int64, int64)
 }
 
+// Write 下载数据并累计写入字节数，用于向更新进度界面报告百分比。
 func (w *progressWriter) Write(p []byte) (int, error) {
 	n, err := w.dst.Write(p)
 	w.done += int64(n)
@@ -478,6 +490,7 @@ func (w *progressWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// downloadAsset 下载 Release 资源到指定路径，限制总大小并返回计算出的摘要供调用方校验。
 func downloadAsset(asset ghAsset, dest string, onProgress func(int64, int64)) (string, error) {
 	req, err := http.NewRequest(http.MethodGet, assetURL(asset), nil)
 	if err != nil {
@@ -494,22 +507,29 @@ func downloadAsset(asset ghAsset, dest string, onProgress func(int64, int64)) (s
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("下载失败：GitHub 返回 %d", resp.StatusCode)
 	}
-	f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- dest 固定为程序目录下的 .update/xianyu-stat.new。
 	if err != nil {
 		return "", fmt.Errorf("写入安装包失败：%v", err)
 	}
-	defer f.Close()
+	// 下面显式关闭而不是 defer：摘要按写入流计算，落盘失败时文件可能是截断的，
+	// 摘要却照样对得上，所以 Close 的错误必须当作下载失败处理。
 	h := sha256.New()
 	pw := &progressWriter{dst: f, total: asset.Size, callback: onProgress}
 	n, err := io.Copy(io.MultiWriter(pw, h), io.LimitReader(resp.Body, updateMaxBytes+1))
 	if err != nil {
+		_ = f.Close()
 		return "", fmt.Errorf("下载中断：%v", err)
 	}
 	if n > updateMaxBytes {
+		_ = f.Close()
 		return "", errors.New("安装包超过大小上限，已中止")
 	}
 	if asset.Size > 0 && n != asset.Size {
+		_ = f.Close()
 		return "", fmt.Errorf("下载不完整：应为 %d 字节，实际 %d", asset.Size, n)
+	}
+	if err := f.Close(); err != nil {
+		return "", fmt.Errorf("写入安装包失败：%v", err)
 	}
 	if onProgress != nil {
 		onProgress(n, asset.Size)
@@ -543,7 +563,10 @@ func expectedDigest(rel *ghRelease, asset ghAsset) (string, error) {
 		if resp.StatusCode != http.StatusOK {
 			return "", fmt.Errorf("读取校验文件失败：GitHub 返回 %d", resp.StatusCode)
 		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if err != nil {
+			return "", fmt.Errorf("读取校验文件失败：%v", err)
+		}
 		fields := strings.Fields(string(raw))
 		if len(fields) > 0 && len(fields[0]) == 64 {
 			return fields[0], nil
@@ -555,7 +578,7 @@ func expectedDigest(rel *ghRelease, asset ghAsset) (string, error) {
 
 // checkExecutable 确认下载到的是 Linux 可执行文件，避免把 HTML 错误页当程序装上去。
 func checkExecutable(path string) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path 是本进程刚下载并校验摘要的固定临时二进制路径。
 	if err != nil {
 		return err
 	}
@@ -585,7 +608,7 @@ else
   kill -TERM %d 2>/dev/null
 fi
 `, dir, exe, exe, exe, exe, exe, exe, os.Getpid())
-	return os.WriteFile(path, []byte(script), 0o755)
+	return os.WriteFile(path, []byte(script), 0o600)
 }
 
 // handleUpdateConfig 只保存可选代理；更新源固定为项目公开 Release。

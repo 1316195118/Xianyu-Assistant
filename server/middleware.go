@@ -21,6 +21,7 @@ var preCompressedExts = []string{
 	".wasm", ".gz", ".zip", ".br", ".zst",
 }
 
+// shouldSkipGzip 判断响应是否已经压缩或属于不应再次压缩的类型。
 func shouldSkipGzip(r *http.Request) bool {
 	if r.Header.Get("Range") != "" { // Range 请求（分段下载）不能整体压缩
 		return true
@@ -44,6 +45,7 @@ type gzipResponseWriter struct {
 	wroteHeader bool
 }
 
+// WriteHeader 延迟设置压缩相关响应头，并转发首次状态码。
 func (g *gzipResponseWriter) WriteHeader(code int) {
 	if !g.wroteHeader {
 		g.wroteHeader = true
@@ -53,6 +55,7 @@ func (g *gzipResponseWriter) WriteHeader(code int) {
 	g.ResponseWriter.WriteHeader(code)
 }
 
+// Write 在客户端支持压缩时通过 Gzip 写入响应体。
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 	if !g.wroteHeader {
 		g.WriteHeader(http.StatusOK)
@@ -60,6 +63,7 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 	return g.gz.Write(b)
 }
 
+// Flush 刷新压缩缓冲区和底层流式响应。
 func (g *gzipResponseWriter) Flush() {
 	g.gz.Flush()
 	if f, ok := g.ResponseWriter.(http.Flusher); ok {
@@ -107,6 +111,7 @@ type statusWriter struct {
 	wroteHeader bool
 }
 
+// WriteHeader 为 Brotli 响应记录首次状态码。
 func (s *statusWriter) WriteHeader(code int) {
 	if !s.wroteHeader {
 		s.status = code
@@ -115,6 +120,7 @@ func (s *statusWriter) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+// Write 在客户端支持 Brotli 时压缩写出响应体。
 func (s *statusWriter) Write(b []byte) (int, error) {
 	if !s.wroteHeader {
 		s.status = http.StatusOK
@@ -123,6 +129,7 @@ func (s *statusWriter) Write(b []byte) (int, error) {
 	return s.ResponseWriter.Write(b)
 }
 
+// Flush 刷新 Brotli 缓冲区和底层流式响应。
 func (s *statusWriter) Flush() {
 	if f, ok := s.ResponseWriter.(http.Flusher); ok {
 		f.Flush()

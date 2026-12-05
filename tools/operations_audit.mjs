@@ -11,10 +11,12 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const errors = []
 const checks = []
 
+// mark 标记对应状态或数据。
 function mark(name, detail = '') {
   checks.push({ name, ok: true, detail })
 }
 
+// openOperations 在指定视口打开经营中心页并收集运行时报错。
 async function openOperations(viewport) {
   const context = await browser.newContext({ viewport })
   const page = await context.newPage()
@@ -157,6 +159,7 @@ if (await page.locator('.cockpit-card').count()) {
 }
 mark('多店驾驶舱可加载')
 
+// homepageCards 读取首页卡片与 KPI 卡的实际尺寸和字号。
 async function homepageCards(width, height) {
   const context = await browser.newContext({ viewport: { width, height } })
   const home = await context.newPage()
@@ -164,6 +167,7 @@ async function homepageCards(width, height) {
   await home.locator('.hero-card').waitFor()
   await home.locator('.kpi-card').first().waitFor()
   const result = await home.evaluate(() => {
+    // metric 采集单张卡片的留白、字号与高度。
     const metric = (selector) => {
       const card = document.querySelector(selector)
       const value = card.querySelector('.hero-value, .kpi-value')

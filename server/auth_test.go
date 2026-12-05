@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestHashPasswordScryptAndVerify 验证哈希、密码、scrypt、与、验证相关回归场景。
 func TestHashPasswordScryptAndVerify(t *testing.T) {
 	h, err := hashPassword("s3cret-pass", "")
 	if err != nil {
@@ -26,6 +27,7 @@ func TestHashPasswordScryptAndVerify(t *testing.T) {
 	}
 }
 
+// TestSessionCookieSecureFollowsRequestScheme 验证会话、Cookie、安全、跟随、请求、协议相关回归场景。
 func TestSessionCookieSecureFollowsRequestScheme(t *testing.T) {
 	t.Setenv("TRUSTED_PROXY_CIDRS", "192.0.2.1/32")
 	resetTrustedProxyCacheForTest()
@@ -48,6 +50,7 @@ func TestSessionCookieSecureFollowsRequestScheme(t *testing.T) {
 	}
 }
 
+// TestVerifyLegacySHA256 验证验证、legacy、SHA-256相关回归场景。
 func TestVerifyLegacySHA256(t *testing.T) {
 	legacy := hashPasswordLegacy("adminpw", "s1")
 	if !verifyPassword("adminpw", legacy, "s1") {
@@ -61,6 +64,7 @@ func TestVerifyLegacySHA256(t *testing.T) {
 	}
 }
 
+// TestLoginUpgradesLegacyHash 验证登录、升级、legacy、哈希相关回归场景。
 func TestLoginUpgradesLegacyHash(t *testing.T) {
 	h := newExtrasEnv(t)
 	setSetting("auth_salt", "s1")
@@ -82,6 +86,7 @@ func TestLoginUpgradesLegacyHash(t *testing.T) {
 	}
 }
 
+// TestSetPasswordMinLength 验证设置、密码、最小值、长度相关回归场景。
 func TestSetPasswordMinLength(t *testing.T) {
 	h := newExtrasEnv(t)
 	setSetting("auth_hash", "")

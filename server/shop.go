@@ -98,6 +98,7 @@ func shopID(r *http.Request) int64 {
 	return defaultShopID
 }
 
+// withShop 将解析后的店铺编号写入请求上下文。
 func withShop(r *http.Request, id int64) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), shopCtxKey, id))
 }

@@ -1,6 +1,6 @@
 const DEFAULT_IMAGE = '/og-image.png'
 
-export const PAGE_META = {
+const PAGE_META = {
   overview: {
     title: '经营概览｜鱼助手闲鱼售卖统计',
     description: '查看闲鱼交易利润、成交额、成本与服务费构成，实时掌握店铺经营状况，快速发现低利润订单。',
@@ -58,6 +58,7 @@ export const PAGE_META = {
   }
 }
 
+// setMeta 写入或更新单个 meta 标签。
 function setMeta(attribute, name, content) {
   let el = document.head.querySelector(`meta[${attribute}="${name}"]`)
   if (!el) {
@@ -68,6 +69,7 @@ function setMeta(attribute, name, content) {
   el.setAttribute('content', content)
 }
 
+// setCanonical 写入或更新 canonical 链接。
 function setCanonical(url) {
   let el = document.head.querySelector('link[rel="canonical"]')
   if (!el) {
@@ -78,6 +80,7 @@ function setCanonical(url) {
   el.setAttribute('href', url)
 }
 
+// publicPageForPath 把路径映射成公开页 key，未知路径归为 notFound。
 export function publicPageForPath(pathname) {
   const path = `/${String(pathname || '/').replace(/^\/+|\/+$/g, '')}`
   if (path === '/about') return 'about'
@@ -87,6 +90,7 @@ export function publicPageForPath(pathname) {
   return 'notFound'
 }
 
+// applyPageMeta 按页面写入标题、描述与社交分享元信息。
 export function applyPageMeta(key, options = {}) {
   const meta = PAGE_META[key] || PAGE_META.overview
   const canonicalPath = options.canonicalPath || location.pathname || '/'

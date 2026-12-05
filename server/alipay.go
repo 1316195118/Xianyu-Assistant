@@ -31,6 +31,7 @@ type xlsxSheet struct {
 	rows [][]string
 }
 
+// readXLSX 从支付宝导出的 XLSX 压缩包中读取工作簿单元格数据。
 func readXLSX(r io.ReaderAt, size int64) (*xlsxSheet, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
@@ -63,6 +64,7 @@ func readXLSX(r io.ReaderAt, size int64) (*xlsxSheet, error) {
 	return &xlsxSheet{rows: parseSheetRows(sheetXML, shared)}, nil
 }
 
+// readZipFile 读取 XLSX 包内的指定文件；文件不存在时返回空内容。
 func readZipFile(f *zip.File) ([]byte, error) {
 	rc, err := f.Open()
 	if err != nil {
@@ -72,6 +74,7 @@ func readZipFile(f *zip.File) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(rc, 32<<20))
 }
 
+// parseSharedStrings 解析 XLSX 共享字符串表，并保留每个字符串的下标。
 func parseSharedStrings(b []byte) []string {
 	var out []string
 	dec := xml.NewDecoder(strings.NewReader(string(b)))
@@ -110,6 +113,7 @@ func parseSharedStrings(b []byte) []string {
 	return out
 }
 
+// colIndexOf 把 Excel 列字母（如 AB）转换成从零开始的列下标。
 func colIndexOf(ref string) int {
 	n := 0
 	for _, c := range ref {
@@ -127,6 +131,7 @@ func colIndexOf(ref string) int {
 	return n - 1
 }
 
+// parseSheetRows 解析工作表 XML，把共享字符串和数值还原成二维行数据。
 func parseSheetRows(b []byte, shared []string) [][]string {
 	var rows [][]string
 	dec := xml.NewDecoder(strings.NewReader(string(b)))
@@ -306,6 +311,7 @@ func aliTimeCell(v string) string {
 	return v
 }
 
+// aliParseTime 兼容支付宝账单中的多种时间格式并返回统一本地时间。
 func aliParseTime(s string) time.Time {
 	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02 15:04", "2006/01/02 15:04:05"} {
 		if t, e := time.ParseInLocation(layout, strings.TrimSpace(s), time.Local); e == nil {
@@ -334,6 +340,7 @@ func orderNoInDesc(desc string) string {
 	return s
 }
 
+// collectFees 从支付宝账单行中提取按订单关联的平台费用明细。
 func collectFees(txns []aliTxn) map[string]*aliFeeAgg {
 	out := map[string]*aliFeeAgg{}
 	for _, t := range txns {
@@ -374,6 +381,7 @@ func collectFees(txns []aliTxn) map[string]*aliFeeAgg {
 	return out
 }
 
+// collectShipping 从支付宝账单行中提取按订单关联的运费金额。
 func collectShipping(txns []aliTxn) []aliShip {
 	out := []aliShip{}
 	for _, t := range txns {

@@ -11,6 +11,7 @@ def token():
     raw = COOKIES.get('_m_h5_tk', '')
     return raw.split('_')[0] if raw else ''
 
+# call 按 mtop 规则生成 MD5 签名并发起请求。
 def call(api, data, timeout=20):
     t = str(int(time.time() * 1000))
     tok = token()

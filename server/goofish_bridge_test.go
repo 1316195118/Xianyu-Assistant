@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// TestBridgeOnlineWindow 验证桥接、在线、时间窗口相关回归场景。
 func TestBridgeOnlineWindow(t *testing.T) {
 	now := time.Now()
 	if !gfBridgeOnline(now.Add(-2 * time.Minute).Format("2006-01-02 15:04:05")) {
@@ -23,6 +24,7 @@ func TestBridgeOnlineWindow(t *testing.T) {
 	}
 }
 
+// TestSyncRetryStopsTightLoopAfterThreeFailures 验证同步、重试、停止、紧凑、循环、之后、三次、失败相关回归场景。
 func TestSyncRetryStopsTightLoopAfterThreeFailures(t *testing.T) {
 	newExtrasEnv(t)
 	const shop int64 = 82
@@ -43,6 +45,7 @@ func TestSyncRetryStopsTightLoopAfterThreeFailures(t *testing.T) {
 	}
 }
 
+// TestBridgeTokenOnlyAuthorizesOwnShop 验证桥接、令牌、仅、授权、own、店铺相关回归场景。
 func TestBridgeTokenOnlyAuthorizesOwnShop(t *testing.T) {
 	h := newExtrasEnv(t)
 	setSetting("auth_hash", "scrypt$test")

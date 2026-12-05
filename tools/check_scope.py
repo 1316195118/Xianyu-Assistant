@@ -37,12 +37,14 @@ TARGET = re.compile(r'\bFROM\s+(items|link_groups)\b', re.I)
 SAFE_HINT = re.compile(r'shop_id|purchaseCond|shopID|shop-scope', re.I)
 
 
+# sql_windows 提取源码中的 SQL 片段，供店铺作用域规则检查。
 def sql_windows(lines, idx, before=3, after=4):
     lo = max(0, idx - before)
     hi = min(len(lines), idx + after + 1)
     return '\n'.join(lines[lo:hi])
 
 
+# enclosing_func 查找指定行所在的 Go 函数。
 def enclosing_func(lines, idx):
     for i in range(idx, -1, -1):
         m = re.match(r'func\s+(?:\([^)]*\)\s*)?(\w+)', lines[i])
@@ -51,6 +53,7 @@ def enclosing_func(lines, idx):
     return ''
 
 
+# func_body_flags 返回包含指定行的函数名，并检查函数体内是否有店铺作用域标记。
 def func_body_flags(lines, idx):
     """返回 (函数名, 该函数体内是否声明了 shop-scope)。
 
@@ -74,6 +77,7 @@ def func_body_flags(lines, idx):
     return name, ('shop-scope' in body)
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('-v', '--verbose', action='store_true')

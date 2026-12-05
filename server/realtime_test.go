@@ -13,6 +13,7 @@ import (
 	"time"
 )
 
+// TestRealtimePublishAndSince 验证实时、publish、与、自相关回归场景。
 func TestRealtimePublishAndSince(t *testing.T) {
 	h := &rtHub{clients: make(map[*rtClient]struct{})}
 	ev1 := h.publish("POST", "/api/records", "c1", "新增了一条记录", defaultShopID)
@@ -42,6 +43,7 @@ func TestRealtimePublishAndSince(t *testing.T) {
 	}
 }
 
+// TestSummarizeAndBroadcastScope 验证汇总、与、broadcast、作用域相关回归场景。
 func TestSummarizeAndBroadcastScope(t *testing.T) {
 	cases := map[string]string{
 		"POST /api/records":           "新增了一条记录",
@@ -60,7 +62,7 @@ func TestSummarizeAndBroadcastScope(t *testing.T) {
 		}
 	}
 	skip := []string{"POST /api/recognize", "POST /api/parse-text", "POST /api/match",
-		"POST /api/settings/test", "POST /api/ocr-feedback", "POST /api/backup/verify"}
+		"POST /api/settings/verify", "POST /api/ocr-feedback", "POST /api/backup/verify"}
 	for _, s := range skip {
 		p := strings.SplitN(s, " ", 2)
 		if shouldBroadcast(p[0], p[1]) {
@@ -86,6 +88,7 @@ type sseBlock struct {
 	err  error
 }
 
+// readSSEBlock 逐行读一个 SSE 事件块，遇到空行视为结束。
 func readSSEBlock(r *bufio.Reader) sseBlock {
 	var b strings.Builder
 	for {
@@ -101,7 +104,7 @@ func readSSEBlock(r *bufio.Reader) sseBlock {
 }
 
 // waitEvent 持续读流直到收到指定类型事件，途中跳过 presence/hello 等无关事件
-//（连接建立时服务端会广播一次在线数变化，属正常行为）。
+// （连接建立时服务端会广播一次在线数变化，属正常行为）。
 func waitEvent(t *testing.T, r *bufio.Reader, want string) string {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -126,6 +129,7 @@ func waitEvent(t *testing.T, r *bufio.Reader, want string) string {
 	return ""
 }
 
+// TestEventsStreamReceivesChange 验证事件、流、接收、更改相关回归场景。
 func TestEventsStreamReceivesChange(t *testing.T) {
 	handler := newExtrasEnv(t)
 	srv := httptest.NewServer(handler)
@@ -178,6 +182,7 @@ func TestEventsStreamReceivesChange(t *testing.T) {
 	}
 }
 
+// TestEventsLastEventIDReplay 验证事件、最后、事件、编号、补发相关回归场景。
 func TestEventsLastEventIDReplay(t *testing.T) {
 	handler := newExtrasEnv(t)
 	srv := httptest.NewServer(handler)
@@ -213,6 +218,7 @@ func TestEventsLastEventIDReplay(t *testing.T) {
 	}
 }
 
+// TestOptimisticLockConflict 验证乐观锁、锁、冲突相关回归场景。
 func TestOptimisticLockConflict(t *testing.T) {
 	handler := newExtrasEnv(t)
 	w := doExtrasReq(handler, "POST", "/api/records", map[string]interface{}{

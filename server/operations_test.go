@@ -10,6 +10,7 @@ import (
 	"testing"
 )
 
+// setupOperationsTest 为每个用例准备独立的经营中心测试库。
 func setupOperationsTest(t *testing.T) {
 	t.Helper()
 	os.Setenv("DB_PATH", t.TempDir()+"/operations.db")
@@ -24,6 +25,7 @@ func setupOperationsTest(t *testing.T) {
 	}
 }
 
+// TestOperationsHealthFindsActionableIssues 验证经营中心、数据体检、finds、actionable、问题相关回归场景。
 func TestOperationsHealthFindsActionableIssues(t *testing.T) {
 	setupOperationsTest(t)
 	_, err := insertItem(&Item{
@@ -69,6 +71,7 @@ func TestOperationsHealthFindsActionableIssues(t *testing.T) {
 	}
 }
 
+// TestOperationsHealthExcludesCostedSaleFromUngrouped 验证经营中心、数据体检、排除、已计成本的、卖单、来自、未关联相关回归场景。
 func TestOperationsHealthExcludesCostedSaleFromUngrouped(t *testing.T) {
 	setupOperationsTest(t)
 	unitCostID, err := insertItem(&Item{
@@ -120,6 +123,7 @@ func TestOperationsHealthExcludesCostedSaleFromUngrouped(t *testing.T) {
 	t.Fatal("ungrouped_sale issue missing")
 }
 
+// TestOperationsTransportMatchesOrderAndFillsShipping 验证经营中心、transport、匹配、订单、与、填充、运费相关回归场景。
 func TestOperationsTransportMatchesOrderAndFillsShipping(t *testing.T) {
 	setupOperationsTest(t)
 	id, err := insertItem(&Item{
@@ -157,6 +161,7 @@ func TestOperationsTransportMatchesOrderAndFillsShipping(t *testing.T) {
 	}
 }
 
+// TestOperationsFeeReconcileUpdatesFeesWithoutDroppingShipping 验证经营中心、费用、reconcile、更新、费用、不包含、丢失、运费相关回归场景。
 func TestOperationsFeeReconcileUpdatesFeesWithoutDroppingShipping(t *testing.T) {
 	setupOperationsTest(t)
 	id, err := insertItem(&Item{
@@ -193,6 +198,7 @@ func TestOperationsFeeReconcileUpdatesFeesWithoutDroppingShipping(t *testing.T) 
 	}
 }
 
+// TestOperationsMultiShopRejectsShopBoundSession 验证经营中心、多店、店铺、rejects、店铺、bound、会话相关回归场景。
 func TestOperationsMultiShopRejectsShopBoundSession(t *testing.T) {
 	setupOperationsTest(t)
 	req := httptest.NewRequest("GET", "/api/operations/multi-shop", nil)
@@ -212,6 +218,7 @@ func TestOperationsMultiShopRejectsShopBoundSession(t *testing.T) {
 	}
 }
 
+// TestOperationsOwnerStatementHonorsKind 验证经营中心、归属人、对账单、遵循、类型相关回归场景。
 func TestOperationsOwnerStatementHonorsKind(t *testing.T) {
 	setupOperationsTest(t)
 	_, err := insertItem(&Item{

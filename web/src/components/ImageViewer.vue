@@ -39,14 +39,18 @@ function applyScale(next) {
   if (s <= MIN) { tx.value = 0; ty.value = 0 }
 }
 
+// zoomBy 按给定倍率缩放图片，并限制在允许范围内。
 function zoomBy(factor) { applyScale(scale.value * factor) }
+// reset 将当前状态恢复到初始值。
 function reset() { scale.value = 1; tx.value = 0; ty.value = 0 }
 
+// onWheel 根据鼠标滚轮方向放大或缩小图片。
 function onWheel(e) {
   e.preventDefault()
   zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12)
 }
 
+// onDblClick 在放大和原始尺寸之间切换。
 function onDblClick() {
   if (zoomed.value) reset()
   else applyScale(2)
@@ -56,31 +60,39 @@ function onDblClick() {
 let dragging = false
 let startX = 0, startY = 0, startTx = 0, startTy = 0
 
+// dragStart 记录放大图片的拖动起点和平移偏移。
 function dragStart(x, y) {
   if (!zoomed.value) return
   dragging = true
   startX = x; startY = y
   startTx = tx.value; startTy = ty.value
 }
+// dragMove 根据指针位移更新放大图片的平移位置。
 function dragMove(x, y) {
   if (!dragging) return
   tx.value = startTx + (x - startX)
   ty.value = startTy + (y - startY)
 }
+// dragEnd 结束图片拖动状态。
 function dragEnd() { dragging = false }
 
+// onMouseDown 使用鼠标按下位置开始拖动图片。
 function onMouseDown(e) { dragStart(e.clientX, e.clientY) }
+// onMouseMove 使用鼠标当前位置更新图片平移。
 function onMouseMove(e) { dragMove(e.clientX, e.clientY) }
+// onMouseUp 结束鼠标拖动。
 function onMouseUp() { dragEnd() }
 
 // ---- 双指缩放 ----
 let pinchBase = 0
 let pinchScale = 1
+// touchDist 计算两个触点之间的欧氏距离，用于双指缩放。
 function touchDist(t) {
   const dx = t[0].clientX - t[1].clientX
   const dy = t[0].clientY - t[1].clientY
   return Math.hypot(dx, dy)
 }
+// onTouchStart 根据单指或双指触摸初始化拖动或缩放手势。
 function onTouchStart(e) {
   if (e.touches.length === 2) {
     pinchBase = touchDist(e.touches)
@@ -90,6 +102,7 @@ function onTouchStart(e) {
     dragStart(e.touches[0].clientX, e.touches[0].clientY)
   }
 }
+// onTouchMove 处理双指缩放或单指拖动。
 function onTouchMove(e) {
   if (e.touches.length === 2) {
     e.preventDefault()
@@ -98,10 +111,12 @@ function onTouchMove(e) {
     dragMove(e.touches[0].clientX, e.touches[0].clientY)
   }
 }
+// onTouchEnd 在最后一个触点离开时结束拖动。
 function onTouchEnd(e) {
   if (e.touches.length === 0) dragEnd()
 }
 
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'Escape') { e.preventDefault(); requestClose() }
   else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1.2) }

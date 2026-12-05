@@ -45,6 +45,7 @@ type xlCol struct {
 	number    func(Item) float64
 }
 
+// f2s 把金额格式化成两位小数字符串，写进 Excel 单元格。
 func f2s(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
 
 var itemColumns = []xlCol{
@@ -72,6 +73,7 @@ var itemColumns = []xlCol{
 	{"创建时间", 20, xlTime, false, func(it Item) string { return it.CreatedAt }, nil},
 }
 
+// statusLabel 把内部状态值翻译成导出表格里的中文标签。
 func statusLabel(s string) string {
 	switch s {
 	case "sold":
@@ -115,6 +117,7 @@ type xlStyleBook struct {
 	borderIx map[string]int
 }
 
+// newXLStyleBook 预置 OOXML 要求的 0 号字体、填充与边框。
 func newXLStyleBook() *xlStyleBook {
 	s := &xlStyleBook{fontIx: map[string]int{}, fillIx: map[string]int{}, borderIx: map[string]int{}}
 	// 0 号字体/填充/边框是 OOXML 的强制占位
@@ -125,6 +128,7 @@ func newXLStyleBook() *xlStyleBook {
 	return s
 }
 
+// font 复用相同字体定义，返回其在字体表里的索引。
 func (s *xlStyleBook) font(f xlFont) int {
 	if f.size == 0 {
 		f.size = 11
@@ -150,6 +154,7 @@ func (s *xlStyleBook) fill(f xlFill) int {
 	return len(s.fills) - 1
 }
 
+// border 复用相同边框定义，返回其索引。
 func (s *xlStyleBook) border(b xlBorder) int {
 	k := b.bottom + "|" + b.top + "|" + b.color + "|" + b.style
 	if i, ok := s.borderIx[k]; ok {
@@ -160,6 +165,7 @@ func (s *xlStyleBook) border(b xlBorder) int {
 	return len(s.borders) - 1
 }
 
+// xf 组合字体、填充、边框与对齐，返回可复用的样式索引。
 func (s *xlStyleBook) xf(f xlFont, fl xlFill, b xlBorder, numFmt, halign string) int {
 	x := xlXF{font: s.font(f), fill: s.fill(fl), border: s.border(b), numFmt: numFmt, halign: halign}
 	for i, o := range s.xfs {
@@ -171,6 +177,7 @@ func (s *xlStyleBook) xf(f xlFont, fl xlFill, b xlBorder, numFmt, halign string)
 	return len(s.xfs) - 1
 }
 
+// xml 输出 styles.xml，含数字格式、字体、填充、边框与单元格样式。
 func (s *xlStyleBook) xml() string {
 	var b strings.Builder
 	b.WriteString(xml.Header)
@@ -309,7 +316,9 @@ type xlCell struct {
 }
 
 func cellText(s string, style int) xlCell { return xlCell{text: s, style: style} }
+
 func cellNum(v float64, style int) xlCell { return xlCell{number: v, isNum: true, style: style} }
+
 func cellSum(f string, style int) xlCell {
 	return xlCell{formula: f, number: 0, isNum: true, style: style}
 }
@@ -323,6 +332,7 @@ func colName(i int) string {
 	return s
 }
 
+// xmlEscape 转义 XML 特殊字符并剔除控制字符，避免 Excel 报损坏。
 func xmlEscape(s string) string {
 	var b bytes.Buffer
 	_ = xml.EscapeText(&b, []byte(s))
@@ -341,6 +351,7 @@ func xmlEscape(s string) string {
 	return out
 }
 
+// xml 输出单张工作表的 worksheet.xml，含列宽、冻结行与单元格内容。
 func (s *xlSheet) xml(sb *xlStyleBook) string {
 	var b strings.Builder
 	b.WriteString(xml.Header)
@@ -641,6 +652,7 @@ func setDownloadName(w http.ResponseWriter, ascii, zh string) {
 		`attachment; filename="`+ascii+`"; filename*=UTF-8''`+rfc5987Escape(zh))
 }
 
+// rfc5987Escape 按 RFC 5987 编码下载文件名，保证中文名可用。
 func rfc5987Escape(s string) string {
 	var b strings.Builder
 	for _, c := range []byte(s) {

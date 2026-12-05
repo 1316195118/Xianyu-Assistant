@@ -20,6 +20,7 @@ const result = ref(null)
 // 已完结的记录默认不动；勾上这个开关才允许覆盖（已弃单永远不动）
 const overrideSettled = ref(false)
 
+// onFile 校验并解析支付宝导出的账单文件。
 async function onFile(e) {
   const f = e.target.files && e.target.files[0]
   if (!f) return
@@ -67,6 +68,7 @@ function toggleOverride() {
   picked.value = m
 }
 
+// apply 确认并应用当前操作结果。
 async function apply() {
   const list = Object.keys(picked.value).filter(k => picked.value[k])
   if (!list.length) { emit('notify', '请先勾选要写入的记录', true); return }
@@ -84,6 +86,7 @@ async function apply() {
   }
 }
 
+// undo 撤销上一次账单导入并刷新列表。
 async function undo() {
   busy.value = true
   try {
@@ -98,11 +101,14 @@ async function undo() {
   }
 }
 
+// reset 将当前状态恢复到初始值。
 function reset() { step.value = 'pick'; plan.value = null; result.value = null; picked.value = {} }
+// onEscKey 在按下 Escape 时关闭支付宝导入对话框。
 const onEscKey = (e) => { if (e.key === 'Escape') close() }
 onMounted(() => document.addEventListener('keydown', onEscKey))
 onUnmounted(() => document.removeEventListener('keydown', onEscKey))
 
+// close 关闭当前浮层或对话框。
 function close() { emit('close') }
 const kindText = (r) => r.kind === 'fee' ? '手续费' : (r.kind === 'both' ? '手续费+快递' : '快递费')
 // 运费被改写时把原值标出来，避免「怎么变了」却看不出来

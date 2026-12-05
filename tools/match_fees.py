@@ -4,6 +4,7 @@ from pathlib import Path
 API = 'http://10.10.10.251:18083'
 TOOLS = Path(__file__).resolve().parent
 
+# get 获取对应状态或数据。
 def get(path, shop=3):
     req = urllib.request.Request(API + path, headers={'X-Shop-Id': str(shop)})
     with urllib.request.urlopen(req, timeout=20) as f:

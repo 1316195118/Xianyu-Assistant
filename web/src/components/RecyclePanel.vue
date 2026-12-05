@@ -15,6 +15,7 @@ const bodyEl = ref(null)
 const closeBtn = ref(null)
 let lastFocus = null
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   loading.value = true
   try { ops.value = (await api.undoOps()).items || [] }
@@ -24,6 +25,7 @@ async function load() {
 
 // ---------- 关闭方式与焦点 ----------
 function close() { emit('close') }
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
 }
@@ -44,6 +46,7 @@ onUnmounted(() => {
 // ---------- 移动端底部 sheet：下拉关闭（与录单抽屉同一套手感） ----------
 let dragY = null
 let dragTop = 0
+// onHeadDown 记录移动端回收站面板的关闭手势起点。
 function onHeadDown(e) {
   if (window.innerWidth > 600) return
   const el = panelEl.value
@@ -55,6 +58,7 @@ function onHeadDown(e) {
   dragY = y
   dragTop = 0
 }
+// onHeadMove 根据下拉距离移动回收站面板，并限制最大位移。
 function onHeadMove(e) {
   if (dragY == null) return
   const d = e.touches[0].clientY - dragY
@@ -63,6 +67,7 @@ function onHeadMove(e) {
   dragTop = Math.min(160, d * 0.55)
   if (panelEl.value) panelEl.value.style.transform = `translateY(${dragTop}px)`
 }
+// onHeadEnd 根据下拉距离关闭回收站面板，否则回弹到原位。
 function onHeadEnd() {
   if (dragY == null) return
   // 跟手位移超过 64px（约等于手指下拉 116px）即关闭；三处抽屉统一阈值
@@ -82,6 +87,7 @@ function onHeadEnd() {
 }
 
 const acting = ref('')
+// restore 恢复指定数据或界面状态。
 async function restore(o) {
   if (acting.value) return
   acting.value = 'restore:' + o.token
@@ -93,6 +99,7 @@ async function restore(o) {
   } catch (e) { emit('notify', '恢复失败：' + e.message, true) }
   finally { acting.value = '' }
 }
+// discard 丢弃指定数据并同步界面状态。
 async function discard(o) {
   if (acting.value) return
   const ok = await confirm({
@@ -106,6 +113,7 @@ async function discard(o) {
   catch (e) { emit('notify', '删除失败：' + e.message, true) }
   finally { acting.value = '' }
 }
+// fmt 格式化对应状态或数据。
 const fmt = (s) => String(s || '').replace('T', ' ').slice(0, 16)
 </script>
 

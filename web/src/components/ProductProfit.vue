@@ -12,6 +12,7 @@ const rows = ref([])
 const loading = ref(true)
 const tab = ref('top') // top=赚最多 bottom=亏最多
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   loading.value = true
   try {

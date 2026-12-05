@@ -107,4 +107,41 @@ func TestGroupAllocUsesSlimQueryWithoutChangingCost(t *testing.T) {
 	if unit < 1019.995 || unit > 1020.005 {
 		t.Fatalf("分摊单件成本=%v，want 1020", unit)
 	}
+
+	unrelatedBuyID, err := insertItem(&Item{
+		Product:  "无关联单测试货",
+		BuyPrice: 500,
+		Quantity: 1,
+	}, defaultShopID, nowStr())
+	if err != nil {
+		t.Fatalf("insert unrelated buy: %v", err)
+	}
+	unrelatedSaleID, err := insertItem(&Item{
+		Product:   "无关联单测试货",
+		ParentID:  unrelatedBuyID,
+		SellPrice: 800,
+		SellNet:   780,
+		Quantity:  1,
+	}, defaultShopID, nowStr())
+	if err != nil {
+		t.Fatalf("insert unrelated sale: %v", err)
+	}
+	res, err = db.Exec("INSERT INTO link_groups(title, created_at, updated_at) VALUES(?,?,?)",
+		"无关联单", nowStr(), nowStr())
+	if err != nil {
+		t.Fatalf("insert unrelated group: %v", err)
+	}
+	unrelatedGroupID, _ := res.LastInsertId()
+	if err := setGroupItems(unrelatedGroupID, []int64{unrelatedBuyID, unrelatedSaleID}, defaultShopID); err != nil {
+		t.Fatalf("setGroupItems unrelated: %v", err)
+	}
+
+	// 明细分页只应加载当前页记录所在的联单，不能把其它联单一起算进来。
+	scoped := loadGroupAllocForItems(defaultShopID, []int64{saleID})
+	if got := scoped[saleID]; got < 1019.995 || got > 1020.005 {
+		t.Fatalf("按需分摊单件成本=%v，want 1020", got)
+	}
+	if _, ok := scoped[unrelatedSaleID]; ok {
+		t.Fatal("按需分摊不应加载无关联单")
+	}
 }

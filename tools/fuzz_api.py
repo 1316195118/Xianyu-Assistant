@@ -101,6 +101,7 @@ results = []          # (level, case, status, detail)
 counters = {'total': 0, 'fail': 0, 'warn': 0}
 
 
+# record 在锁内累加统计并保存单条用例结果。
 def record(level, case, status, detail=''):
     with _lock:
         counters['total'] += 1
@@ -158,6 +159,7 @@ def judge(level, case, st, text, allow_4xx=True):
     record(level, case, 'PASS', f'HTTP {st}')
 
 
+# normalize_expected 按后端控制字符清理规则计算字符串字段的期望值。
 def normalize_expected(value):
     """按后端 cleanControlChars 的规则计算字符串字段的期望值。"""
     return ''.join(
@@ -166,11 +168,13 @@ def normalize_expected(value):
                 or ord(ch) == 0x7f or 0x80 <= ord(ch) <= 0x9f))
 
 
+# clamp_expected 按后端字符数上限计算需要回读比对的期望值。
 def clamp_expected(value, limit):
     """按后端 clampRunes 的规则，以 Unicode 字符数截断。"""
     return value if len(value) <= limit else value[:limit]
 
 
+# normalize_expected_time 按后端时间规范化规则计算时间字段的期望值。
 def normalize_expected_time(value):
     """复刻后端 normalizeTime，供时间字段回读比对。
 
@@ -193,6 +197,7 @@ def normalize_expected_time(value):
 
 
 # ------------------------------------------------------------------ Layer A
+# layer_a 向查询参数和 JSON 字符串字段注入异常字符，检查响应稳定性。
 def layer_a(host, payloads):
     for name, val in payloads:
         # GET：把乱字符塞进各种查询参数
@@ -223,6 +228,7 @@ def layer_a(host, payloads):
 
 
 # ------------------------------------------------------------------ Layer B
+# layer_b 逐字段验证异常字符写入后的规范化与回读一致性。
 def layer_b(host, payloads):
     for name, val in payloads:
         for field in STR_FIELDS:
@@ -289,9 +295,11 @@ def layer_b(host, payloads):
 
 
 # ------------------------------------------------------------------ Layer C
+# layer_c 覆盖非法 UTF-8、错误请求格式和重复参数等协议边界。
 def layer_c(host):
     cases = []
 
+    # add 添加对应状态或数据。
     def add(name, method, path, **kw):
         cases.append((name, method, path, kw))
 
@@ -334,11 +342,13 @@ def layer_c(host):
 
 
 # ------------------------------------------------------------------ Layer D
+# layer_d 并发写入和读取记录，检查竞态与数据库稳定性。
 def layer_d(host, payloads, workers, rounds):
     jobs = []
     for r in range(rounds):
         for name, val in payloads[:12]:
             jobs.append((name, val, r))
+    # one 执行一组并发写入与统计查询。
     def one(job):
         name, val, r = job
         body = {'product': f'并发{r}-{name}', 'note': val, 'side': 'buy',
@@ -351,6 +361,7 @@ def layer_d(host, payloads, workers, rounds):
         list(ex.map(one, jobs))
 
 
+# layer_e 验证 CSV 公式注入和控制字符不会进入持久化数据。
 def layer_e(host):
     """专项回归：CSV 公式注入 + NUL/控制字符不得入库。"""
     import csv as _csv
@@ -411,6 +422,7 @@ def layer_e(host):
                f'product={item.get("product")!r}')
 
 
+# integrity 验证服务与数据库仍可用，并确认记录仍可正常导出读取。
 def integrity(host):
     """通过 /api/health 的 db 字段确认数据库仍可 Ping；再用导出接口验证数据可读。"""
     st, txt = http(host, 'GET', '/api/health')
@@ -424,6 +436,7 @@ def integrity(host):
         record('Z', '导出/列表可读', 'FAIL', txt2[:200])
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     ap = argparse.ArgumentParser(description='全功能乱字符暴力测试')
     ap.add_argument('--host', default='http://127.0.0.1:18099')

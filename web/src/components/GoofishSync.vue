@@ -19,6 +19,7 @@ const qrImg = ref('')
 const qrStatus = ref('')   // new / scanned / confirmed / failed
 const qrMsg = ref('')
 let qrTimer = null
+// startQR 发起闲鱼扫码登录并开始轮询扫码状态。
 async function startQR() {
   clearInterval(qrTimer)  // 防重复点击产生双轮询
   qrOpen.value = true; qrStatus.value = 'new'; qrMsg.value = ''
@@ -52,6 +53,7 @@ async function startQR() {
     qrMsg.value = '二维码生成失败：' + (e.message || '未知错误')
   }
 }
+// stopQR 停止扫码轮询并释放二维码显示资源。
 function stopQR() {
   clearInterval(qrTimer)
   qrOpen.value = false
@@ -90,12 +92,14 @@ const refreshPicked = ref({})
 const plan = ref(null)
 // 历史补建：列表接口只回最近 40 单，这里可以按账单期往前补
 const backfillMonths = ref(12)
+// monthInputValue 将月份输入归一化为 YYYY-MM。
 function monthInputValue(offsetMonths) {
   const d = new Date()
   d.setDate(1)
   d.setMonth(d.getMonth() + offsetMonths)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
+// monthSpan 计算自定义历史账单范围包含的月份数。
 function monthSpan(from, to) {
   const [fy, fm] = String(from || '').split('-').map(Number)
   const [ty, tm] = String(to || '').split('-').map(Number)
@@ -127,9 +131,11 @@ let reviewTimer = null
 const rows = computed(() => (plan.value && plan.value.rows) || [])
 const stat = computed(() => (plan.value && plan.value.stat) || {})
 
+// importable 判断同步预览行是否可以写入明细。
 const importable = (r) => !r.skip_reason && !r.exists
 // 已在库且金额确实不同的卖单才需要补正：已出账核对实收/服务费，未出账只核对成交价。
 const willOverwrite = (r) => r.exists && r.refresh_needed && !r.skip_reason && r.side === 'sell'
+// willKeep 判断已在库订单应用同步时是否保留手工维护字段。
 const willKeep = (r) => r.exists && r.billed && r.side === 'sell' && !r.managed
 const pickedList = computed(() => rows.value.filter((r) => importable(r) && picked.value[r.order_no + '|' + r.side]))
 // 已在库、但这次拿到了真实扣费的卖单：点一次「导入」会顺手把它们的服务费与到手价补正
@@ -171,6 +177,7 @@ const allPicked = computed({
   }
 })
 
+// selectRefreshable 全选或取消选择可补正金额的已有订单。
 function selectRefreshable() {
   const next = {}
   for (const r of rows.value) {
@@ -186,10 +193,12 @@ watch(allowOverwrite, (on) => {
 
 const shopName = computed(() => status.value.shop_name || (shops.value.find((x) => x.id === activeId.value) || {}).name || '当前店铺')
 
+// money 格式化闲鱼同步预览中的金额。
 const money = (v) => {
   const n = Number(v) || 0
   return n.toFixed(2).replace(/\.00$/, '')
 }
+// dayOf 从日期时间字符串中截取日期部分。
 const dayOf = (t) => String(t || '').slice(0, 10) || '—'
 const bridgeLabel = computed(() => status.value.bridge_online ? '在线' : (status.value.bridge_last_seen ? '已离线' : '未连接'))
 const bridgeDetail = computed(() => status.value.bridge_online
@@ -204,6 +213,7 @@ const orderApiLabel = computed(() => {
   return '待检测'
 })
 
+// loadStatus 读取当前店铺的闲鱼绑定、保活和桥接状态。
 async function loadStatus() {
   try {
     const s = await api.goofishStatus()
@@ -240,6 +250,7 @@ async function loadStatus() {
   }
 }
 
+// issueBridgeToken 生成浏览器扩展配对令牌并提示妥善保管。
 async function issueBridgeToken() {
   if (bridgeTokenBusy.value) return
   bridgeTokenBusy.value = true
@@ -256,6 +267,7 @@ async function issueBridgeToken() {
   }
 }
 
+// copyBridgeToken 将扩展配对令牌复制到剪贴板。
 async function copyBridgeToken() {
   if (!bridgeToken.value) return
   try {
@@ -267,6 +279,7 @@ async function copyBridgeToken() {
   }
 }
 
+// revokeBridgeToken 确认后撤销浏览器扩展配对令牌。
 async function revokeBridgeToken() {
   if (bridgeTokenBusy.value) return
   const ok = await confirm({
@@ -288,6 +301,7 @@ async function revokeBridgeToken() {
   }
 }
 
+// bind 校验并保存用户粘贴的闲鱼 Cookie。
 async function bind() {
   const raw = cookieInput.value.trim()
   if (!raw || busy.value) return
@@ -307,6 +321,7 @@ async function bind() {
   }
 }
 
+// unbind 确认后清除当前店铺的闲鱼登录态。
 async function unbind() {
   if (busy.value) return
   const ok = await confirm({
@@ -330,6 +345,7 @@ async function unbind() {
   }
 }
 
+// toggleKeepAlive 开启或关闭闲鱼后台会话保活。
 async function toggleKeepAlive() {
   const on = !status.value.keepalive
   try {
@@ -345,6 +361,7 @@ const autoOptions = [
   { v: 0, t: '关闭自动同步' }, { v: 1, t: '每天一次' }, { v: 3, t: '每 3 天' },
   { v: 7, t: '每 7 天' }, { v: 15, t: '每 15 天' }, { v: 30, t: '每 30 天' }
 ]
+// changeAuto 保存自动同步间隔天数。
 async function changeAuto(e) {
   const days = Number(e.target.value)
   try {
@@ -356,6 +373,7 @@ async function changeAuto(e) {
   }
 }
 
+// changeWindow 保存自动同步只处理最近多少天的窗口。
 async function changeWindow(e) {
   const w = Number(e.target.value)
   try {
@@ -381,6 +399,7 @@ async function changeBackfill() {
   }
 }
 
+// ping 检测当前闲鱼凭证和订单接口是否可用。
 async function ping() {
   if (busy.value || pingBusy.value) return
   pingBusy.value = true
@@ -404,10 +423,12 @@ async function ping() {
   }
 }
 
+// pull 在确认可开始后执行闲鱼同步预览。
 async function pull() {
   await runPull()
 }
 
+// runPull 请求闲鱼预览，并处理历史账单分批继续。
 async function runPull() {
   if (busy.value) return
   if (customBackfill.value && (!backfillStart.value || !backfillEnd.value || backfillStart.value > backfillEnd.value)) {
@@ -459,6 +480,7 @@ async function runPull() {
   }
 }
 
+// syncNow 按最近窗口直接同步闲鱼订单到当前店铺。
 async function syncNow() {
   if (busy.value) return
   busy.value = true
@@ -489,6 +511,7 @@ async function syncNow() {
   }
 }
 
+// apply 确认并应用当前操作结果。
 async function apply() {
   const canRefresh = allowOverwrite.value && refreshCount.value > 0
   if (busy.value || (!pickedCount.value && !canRefresh)) return
@@ -518,6 +541,7 @@ async function apply() {
   }
 }
 
+// clearReviewTimer 停止同步结果复核倒计时。
 function clearReviewTimer() {
   if (reviewTimer) {
     clearInterval(reviewTimer)
@@ -527,6 +551,7 @@ function clearReviewTimer() {
   reviewRemaining.value = 0
 }
 
+// tickReviewTimer 更新复核倒计时并到时返回空闲状态。
 function tickReviewTimer() {
   if (!reviewDeadline.value) return
   reviewRemaining.value = Math.max(0, reviewDeadline.value - Date.now())
@@ -536,6 +561,7 @@ function tickReviewTimer() {
   emit('notify', '手动同步清单已超过 2 小时，已自动返回；需要继续筛选时请重新点击手动同步')
 }
 
+// startReviewTimer 开始同步结果复核倒计时。
 function startReviewTimer(madeAt) {
   const made = Date.parse(madeAt || '')
   const base = Number.isFinite(made) ? made : Date.now()
@@ -545,6 +571,7 @@ function startReviewTimer(madeAt) {
   reviewTimer = setInterval(tickReviewTimer, 1000)
 }
 
+// backToIdle 清理同步结果并返回初始操作界面。
 function backToIdle() {
   clearReviewTimer()
   plan.value = null
@@ -564,6 +591,7 @@ function startRebind() {
   cookieInput.value = ''
   stopQR()
 }
+// cancelRebind 退出重新绑定流程并恢复现有登录状态。
 function cancelRebind() {
   rebinding.value = false
   step.value = 'idle'
@@ -574,6 +602,7 @@ watch(gfRebindRequest, (v) => {
   gfRebindRequest.value = false
   startRebind()
 })
+// onKey 处理键盘交互并执行对应动作。
 const onKey = (e) => { if (e.key === 'Escape' && !qrOpen.value) emit('close') }
 onMounted(async () => {
   document.addEventListener('keydown', onKey)

@@ -47,6 +47,7 @@ func TestShareMoneyFormat(t *testing.T) {
 	}
 }
 
+// TestShareTokenValid 验证分享、令牌、有效相关回归场景。
 func TestShareTokenValid(t *testing.T) {
 	good, err := newShareToken()
 	if err != nil {
@@ -74,6 +75,7 @@ func createShareTestGroup(t *testing.T, title string) int64 {
 	return gid
 }
 
+// addItemToShareGroup 造一条卖单并挂到指定联单下。
 func addItemToShareGroup(t *testing.T, gid int64, product string, sellPrice float64) {
 	t.Helper()
 	id, err := insertItem(&Item{

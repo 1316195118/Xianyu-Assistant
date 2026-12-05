@@ -7,7 +7,6 @@ import { currentShopId, setShopId } from './shopId'
 
 export const shops = ref([])
 export const activeId = ref(currentShopId())
-export const loading = ref(false)
 // 只有全局密码会话才能自由切换店铺；用店铺密码登录的账号被锁在那一家，
 // 否则界面切到 B、数据仍是 A，看起来就是"串店"。
 export const globalSession = ref(true)
@@ -19,7 +18,6 @@ export const activeShop = computed(
 
 /** 载入店铺列表；若本地记录的 id 已不存在（被删/归档），回落到第一个。 */
 export async function loadShops() {
-  loading.value = true
   try {
     const data = await api.shops()
     shops.value = data.items || []
@@ -33,8 +31,6 @@ export async function loadShops() {
   } catch (e) {
     // 店铺接口失败不应该让整个应用挂掉，保持默认店铺继续可用
     shops.value = []
-  } finally {
-    loading.value = false
   }
 }
 
@@ -46,14 +42,10 @@ export function switchShop(id) {
   setShopId(n)
 }
 
+// createShop 创建店铺并切换到新店铺。
 export async function createShop(name, color) {
   const r = await api.createShop({ name, color })
   await loadShops()
   if (r && r.id) switchShop(r.id)
   return r
-}
-
-export async function renameShop(id, payload) {
-  await api.updateShop(id, payload)
-  await loadShops()
 }

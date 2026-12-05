@@ -20,7 +20,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- 闲鱼 mtop 协议固定要求 MD5 请求签名，签名为兼容性用途。
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -49,6 +49,7 @@ type gfClient struct {
 	historyLast time.Time
 }
 
+// newGFClient 创建带超时配置的闲鱼接口客户端，并解析已保存的 Cookie。
 func newGFClient(raw string) *gfClient {
 	c := &gfClient{
 		cookies: map[string]string{},
@@ -95,6 +96,7 @@ func (c *gfClient) loadCookies(raw string) {
 	}
 }
 
+// cookieString 按名称稳定排序后生成 Cookie 请求头，减少请求特征波动。
 func (c *gfClient) cookieString() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -110,12 +112,14 @@ func (c *gfClient) cookieString() string {
 	return strings.Join(parts, "; ")
 }
 
+// cookieVal 在并发保护下读取指定 Cookie。
 func (c *gfClient) cookieVal(name string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.cookies[name]
 }
 
+// setCookieVal 在并发保护下更新客户端内存中的 Cookie。
 func (c *gfClient) setCookieVal(name, val string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -141,6 +145,7 @@ func (c *gfClient) absorbCookies(resp *http.Response) {
 	}
 }
 
+// token 从 _m_h5_tk 中截取签名所需的短期令牌。
 func (c *gfClient) token() string {
 	raw := c.cookieVal("_m_h5_tk")
 	if i := strings.Index(raw, "_"); i >= 0 {
@@ -149,8 +154,9 @@ func (c *gfClient) token() string {
 	return raw
 }
 
+// md5hex 计算闲鱼 mtop 协议要求的 MD5 签名；该值不用于密码或会话存储。
 func md5hex(s string) string {
-	sum := md5.Sum([]byte(s))
+	sum := md5.Sum([]byte(s)) // #nosec G401 -- 仅用于闲鱼协议签名，不用于密码、会话或文件完整性。
 	return hex.EncodeToString(sum[:])
 }
 
@@ -196,6 +202,7 @@ func (c *gfClient) gfOrderPostFee(orderNo string) float64 {
 	return found
 }
 
+// call 调用 mtop 接口，解析 data 段，并在令牌过期时最多自动重试三次。
 func (c *gfClient) call(api string, payload interface{}, out interface{}) error {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -232,6 +239,7 @@ func (c *gfClient) call(api string, payload interface{}, out interface{}) error 
 	return lastErr
 }
 
+// callHistory 串行化历史账单请求，并按最小间隔降低触发平台风控的概率。
 func (c *gfClient) callHistory(api string, payload interface{}, out interface{}) error {
 	c.historyMu.Lock()
 	defer c.historyMu.Unlock()
@@ -245,6 +253,7 @@ func (c *gfClient) callHistory(api string, payload interface{}, out interface{})
 	return err
 }
 
+// callOnce 生成 mtop 签名并发起一次请求，同时吸收服务端刷新的 Cookie。
 func (c *gfClient) callOnce(api string, payload interface{}) (map[string]interface{}, error) {
 	dj := "{}"
 	if payload != nil {
@@ -331,6 +340,7 @@ func gfStr(v interface{}) string {
 	}
 }
 
+// gfFloat 将 json.Number、浮点数或字符串安全转换为金额，无法解析时返回零。
 func gfFloat(v interface{}) float64 {
 	switch t := v.(type) {
 	case json.Number:
@@ -347,6 +357,7 @@ func gfFloat(v interface{}) float64 {
 	return 0
 }
 
+// gfStrSlice 将接口返回的通用数组逐项转换为字符串切片。
 func gfStrSlice(v interface{}) []string {
 	arr, ok := v.([]interface{})
 	if !ok {
@@ -375,6 +386,7 @@ func gfPath(root interface{}, keys ...string) interface{} {
 	return cur
 }
 
+// gfRound2 使用十进制金额语义将闲鱼金额四舍五入到分。
 func gfRound2(f float64) float64 {
 	return float64(int64(f*100+0.5)) / 100
 }
@@ -386,6 +398,7 @@ type gfAccount struct {
 	UID  string `json:"uid"`
 }
 
+// account 读取当前闲鱼登录账号的昵称和 UID，用于绑定状态展示。
 func (c *gfClient) account() (*gfAccount, error) {
 	var out map[string]interface{}
 	if err := c.call("mtop.taobao.idlemessage.pc.loginuser.get", map[string]interface{}{}, &out); err != nil {
@@ -585,6 +598,7 @@ func gfBillCacheNeedsRefresh(c *gfBillRow) bool {
 	return c == nil || !c.Billed || c.FeeVersion < gfBillCacheVersion
 }
 
+// incomeDetail 分页拉取指定账期的商品收入，并按订单号汇总成交额与标价。
 func (c *gfClient) incomeDetail(from, to string) (map[string]*gfBill, error) {
 	out := map[string]*gfBill{}
 	seen := map[string]bool{}
@@ -641,6 +655,7 @@ type gfBillOrder struct {
 	Auction float64
 }
 
+// incomeOrders 从收入账单补拉订单列表遗漏的历史卖单，并排除赔付款和红包。
 func (c *gfClient) incomeOrders(from, to string) ([]gfBillOrder, error) {
 	out := []gfBillOrder{}
 	seen := map[string]bool{}
@@ -723,10 +738,12 @@ func gfAddExpenseAmount(b *gfBill, biz string, amount float64) {
 	}
 }
 
+// gfSoftwareFee 合并普通软件服务费与基础软件服务费，并保留两位小数。
 func gfSoftwareFee(b *gfBill) float64 {
 	return gfRound2(b.Tech + b.Basic)
 }
 
+// expenseDetail 按三类平台费用分别分页查询，再汇总到对应订单。
 func (c *gfClient) expenseDetail(from, to string) (map[string]*gfBill, error) {
 	out := map[string]*gfBill{}
 	seen := map[string]bool{}
@@ -888,6 +905,7 @@ const (
 	gfBackfillBatchPause      = 2500 * time.Millisecond
 )
 
+// gfClampBackfillMonths 将回溯月数限制在平台可承受的十年范围内。
 func gfClampBackfillMonths(months int) int {
 	if months < 0 {
 		return gfBackfillMaxMonths
@@ -924,11 +942,13 @@ func gfBackfillBatch(target, offset int) (ranges [][2]string, next, remaining in
 	return ranges, end, target - end
 }
 
+// gfParseMonth 解析 YYYY-MM 格式的自然月参数。
 func gfParseMonth(v string) (time.Time, bool) {
 	t, err := time.ParseInLocation("2006-01", strings.TrimSpace(v), time.Local)
 	return t, err == nil
 }
 
+// gfMonthCount 计算包含起止月份在内的自然月数量。
 func gfMonthCount(start, end time.Time) int {
 	if start.After(end) {
 		return 0
@@ -975,6 +995,7 @@ func gfBackfillBatchCustom(startMonth, endMonth string, offset int) (ranges [][2
 	return ranges, endPos, total - endPos, start.Format("2006-01"), end.Format("2006-01")
 }
 
+// gfBillRanges 根据订单月份生成符合平台日期约束的去重账单查询区间。
 func gfBillRanges(orderMonths []string) [][2]string {
 	want := map[string]bool{}
 	for _, m := range orderMonths {
@@ -1069,10 +1090,12 @@ func gfProgress(shop int64, pct int, text string) {
 	realtimeHub.publishProgress(shop, pct, text)
 }
 
+// buildPlanWith 在不分批拉取历史账单的情况下构建闲鱼同步计划。
 func buildPlanWith(c *gfClient, months, backfillMonths int, shop int64) (*gfPlan, error) {
 	return buildPlanWithBatch(c, months, backfillMonths, 0, "", "", shop)
 }
 
+// buildPlanWithBatch 构建同步计划，并按批次处理历史账单回溯与本地缓存补正。
 func buildPlanWithBatch(c *gfClient, months, backfillMonths, backfillOffset int, startMonth, endMonth string, shop int64) (*gfPlan, error) {
 	gfProgress(shop, 10, "正在拉取订单列表…")
 	allHistory := false
@@ -1485,6 +1508,7 @@ func gfExistingSellMoney(shop int64) map[string]gfExistingMoney {
 	return out
 }
 
+// gfPlanNeedsRefresh 判断已有卖单的成交价或已出账费用是否与平台最新数据不一致。
 func gfPlanNeedsRefresh(r gfPlanRow, m gfExistingMoney) bool {
 	if !r.Exists || r.Side != "sell" || r.SkipReason != "" {
 		return false

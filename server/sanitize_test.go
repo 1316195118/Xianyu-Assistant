@@ -10,6 +10,7 @@ import (
 	"testing"
 )
 
+// TestCleanControlChars 验证清理、控制、字符相关回归场景。
 func TestCleanControlChars(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"A\x00B\x01C\x7f", "ABC"},
@@ -26,6 +27,7 @@ func TestCleanControlChars(t *testing.T) {
 	}
 }
 
+// TestCSVSafe 验证CSV、安全相关回归场景。
 func TestCSVSafe(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"=1+1", "'=1+1"},
@@ -45,6 +47,7 @@ func TestCSVSafe(t *testing.T) {
 	}
 }
 
+// TestWriteCSVRowEscapes 验证写出、CSV、行、转义相关回归场景。
 func TestWriteCSVRowEscapes(t *testing.T) {
 	var buf strings.Builder
 	cw := csv.NewWriter(&buf)
@@ -59,6 +62,7 @@ func TestWriteCSVRowEscapes(t *testing.T) {
 	}
 }
 
+// TestCreateFiltersControlChars 验证创建、筛选、控制、字符相关回归场景。
 func TestCreateFiltersControlChars(t *testing.T) {
 	h := newExtrasEnv(t)
 	body := map[string]interface{}{
@@ -88,6 +92,7 @@ func TestCreateFiltersControlChars(t *testing.T) {
 	}
 }
 
+// TestExportCSVEscapesFormula 验证导出、CSV、转义、公式相关回归场景。
 func TestExportCSVEscapesFormula(t *testing.T) {
 	h := newExtrasEnv(t)
 	insertExtrasItem(t, &Item{Product: "=1+1+cmd", Note: "@SUM(1+1)",

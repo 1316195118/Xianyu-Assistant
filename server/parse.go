@@ -655,6 +655,7 @@ func two(n int) string {
 	return strconv.Itoa(n)
 }
 
+// handleParseText 解析粘贴的文本，返回可导入的字段草稿。
 func handleParseText(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "method not allowed")

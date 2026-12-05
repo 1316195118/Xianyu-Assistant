@@ -4,6 +4,7 @@ from pathlib import Path
 
 TR = Path(__file__).resolve().parent
 
+# dedupe 按 keyf 算出的键去重，保留首次出现的行。
 def dedupe(rows, keyf):
     seen, out = set(), []
     for r in rows:

@@ -72,6 +72,7 @@ type aliSellRec struct {
 	Discard  bool
 }
 
+// loadSellRecs 加载与支付宝账单匹配所需的卖单记录。
 func loadSellRecs(shop int64) []aliSellRec {
 	// 卖单 = 有卖出价的记录：手工录入的常常没填订单号，
 	// 它们同样要参与「按成交时间 + 费率」的手续费匹配，所以不能只取有单号的。
@@ -130,6 +131,7 @@ type aliUndoRow struct {
 	Product string
 }
 
+// handleAlipayPreview 解析支付宝账单并预览可应用的费用和运费匹配结果。
 func handleAlipayPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -405,6 +407,7 @@ func handleAlipayPreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, plan)
 }
 
+// handleAlipayApply 将用户确认的支付宝账单匹配结果写入记录。
 func handleAlipayApply(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -507,6 +510,7 @@ func handleAlipayApply(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "updated": n, "undo": len(snap)})
 }
 
+// handleAlipayUndo 撤销最近一次支付宝账单应用写入的数据。
 func handleAlipayUndo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")

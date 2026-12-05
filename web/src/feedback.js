@@ -17,8 +17,3 @@ export function undoAction(token, opts = {}) {
     }
   }
 }
-
-/** 任意异步动作都能挂到 toast 上（可配置文案、图标、停留时长） */
-export function toastAction(label, run, opts = {}) {
-  return { label, icon: opts.icon || null, ttl: opts.ttl || 9000, run }
-}

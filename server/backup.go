@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 // backupDir 返回备份目录：优先 BACKUP_DIR 环境变量，否则 DB 同目录下的 backups/
@@ -35,8 +37,10 @@ func dbFilePath() string {
 	return "xianyu.db"
 }
 
+// backupEnabled 判断自动备份开关是否已启用。
 func backupEnabled() bool { return getSetting("backup_enabled") == "1" }
 
+// backupIntervalHours 读取自动备份间隔，非法或过小值按一小时处理。
 func backupIntervalHours() int {
 	h, _ := strconv.Atoi(getSetting("backup_interval_hours"))
 	if h < 1 {
@@ -48,6 +52,7 @@ func backupIntervalHours() int {
 	return h
 }
 
+// backupKeep 读取保留备份数量，并限制在允许的清理范围内。
 func backupKeep() int {
 	n, _ := strconv.Atoi(getSetting("backup_keep"))
 	if n < 1 {
@@ -62,7 +67,7 @@ func backupKeep() int {
 // addFileToZip 把单个文件写进 zip。图片已压缩过，store=true 直接存档不再压，
 // 免得 CPU 白花还压不小；数据库用 Deflate 能省一半以上体积。
 func addFileToZip(zw *zip.Writer, name, path string, store bool) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path 由备份生成器或受控附件列表提供，不接受请求路径。
 	if err != nil {
 		return err
 	}
@@ -96,7 +101,7 @@ func addFileToZip(zw *zip.Writer, name, path string, store bool) error {
 // 数据库仍用 VACUUM INTO 取一致性快照（不锁库、不中断服务）。
 func createBackup(tag string) (string, error) {
 	dir := backupDir()
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
 	stamp := time.Now().Format("20060102-150405")
@@ -119,7 +124,7 @@ func createBackup(tag string) (string, error) {
 		return "", err
 	}
 
-	out, err := os.Create(path)
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600) // #nosec G304 -- path 位于专用备份目录，文件名由时间戳和固定标签生成。
 	if err != nil {
 		return "", err
 	}
@@ -164,6 +169,7 @@ type BackupFile struct {
 	Kind    string `json:"kind"` // zip=完整包（库+附件），db=旧版仅数据库
 }
 
+// listBackupFiles 列出备份目录中的有效备份，并按修改时间从新到旧排序。
 func listBackupFiles() []BackupFile {
 	dir := backupDir()
 	entries, err := os.ReadDir(dir)
@@ -197,6 +203,7 @@ func listBackupFiles() []BackupFile {
 	return out
 }
 
+// pruneBackups 根据保留数量删除最旧的完整备份包和旧版数据库备份。
 func pruneBackups() {
 	files := listBackupFiles()
 	keep := backupKeep()
@@ -230,6 +237,7 @@ func backupLoop() {
 	}
 }
 
+// handleBackups 提供备份列表、配置修改和立即备份接口。
 func handleBackups(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case "GET":
@@ -279,7 +287,10 @@ func handleBackups(w http.ResponseWriter, r *http.Request) {
 // validBackupName 校验备份文件名：前缀/后缀固定且不含路径分隔符，防目录穿越。
 // 删除接口与撤销恢复写回共用同一份校验。
 func validBackupName(name string) bool {
-	if name == "" || strings.ContainsAny(name, `/\`) || !strings.HasPrefix(name, "xianyu-") {
+	if name == "" ||
+		strings.ContainsAny(name, `/\`) ||
+		strings.IndexFunc(name, unicode.IsControl) >= 0 ||
+		!strings.HasPrefix(name, "xianyu-") {
 		return false
 	}
 	return strings.HasSuffix(name, ".db") || strings.HasSuffix(name, ".zip")
@@ -292,10 +303,15 @@ func handleBackupFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "无效文件名")
 		return
 	}
-	path := filepath.Join(backupDir(), name)
+	root, err := os.OpenRoot(backupDir())
+	if err != nil {
+		writeError(w, 404, "备份不存在")
+		return
+	}
+	defer root.Close()
 	switch r.Method {
 	case "GET":
-		f, err := os.Open(path)
+		f, err := root.Open(name)
 		if err != nil {
 			writeError(w, 404, "备份不存在")
 			return
@@ -308,8 +324,8 @@ func handleBackupFile(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, name, info.ModTime(), f)
 	case "DELETE":
 		// 删除前把文件内容存成撤销快照；超 64MB 或读失败只记日志，不阻断删除。
-		undoToken := snapshotBackupUndo(name, path)
-		if err := os.Remove(path); err != nil {
+		undoToken := snapshotBackupUndo(root, name)
+		if err := root.Remove(name); err != nil {
 			writeError(w, 404, "备份不存在")
 			return
 		}
@@ -324,6 +340,19 @@ func handleBackupFile(w http.ResponseWriter, r *http.Request) {
 // restoreBusy 同一时刻只允许一个恢复：恢复会关闭并重开数据库连接。
 var restoreBusy atomic.Bool
 
+const (
+	maxRestoreEntryBytes int64 = 2 << 30
+	maxRestoreTotalBytes int64 = 4 << 30
+)
+
+// restoreEntryFits 判断单个备份条目是否仍在解压大小上限内。
+func restoreEntryFits(declared uint64, extracted int64) bool {
+	left := maxRestoreTotalBytes - extracted
+	return left >= 0 &&
+		declared <= uint64(maxRestoreEntryBytes) &&
+		declared <= uint64(left)
+}
+
 // extractBackup 把备份包解到临时目录，返回其中的数据库文件与附件目录。
 // 老格式 .db 直接返回自身路径，没有附件目录。
 func extractBackup(path, dstDir string) (dbFile, attDir string, err error) {
@@ -336,9 +365,13 @@ func extractBackup(path, dstDir string) (dbFile, attDir string, err error) {
 	}
 	defer zr.Close()
 	attDir = filepath.Join(dstDir, "attachments")
+	var extracted int64
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
+		}
+		if !restoreEntryFits(f.UncompressedSize64, extracted) {
+			return "", "", fmt.Errorf("备份包解压后超过安全大小限制")
 		}
 		name := f.Name
 		var target string
@@ -351,7 +384,9 @@ func extractBackup(path, dstDir string) (dbFile, attDir string, err error) {
 			if base == "" || base == "." || base == ".." {
 				continue
 			}
-			os.MkdirAll(attDir, 0755)
+			if err := os.MkdirAll(attDir, 0700); err != nil {
+				return "", "", err
+			}
 			target = filepath.Join(attDir, base)
 		default:
 			continue
@@ -360,17 +395,27 @@ func extractBackup(path, dstDir string) (dbFile, attDir string, err error) {
 		if e != nil {
 			return "", "", e
 		}
-		out, e := os.Create(target)
+		out, e := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600) // #nosec G304 -- target 位于本次创建的临时目录，压缩包条目只取 basename。
 		if e != nil {
 			rc.Close()
 			return "", "", e
 		}
-		_, e = io.Copy(out, rc)
+		limit := maxRestoreEntryBytes
+		if left := maxRestoreTotalBytes - extracted; left < limit {
+			limit = left
+		}
+		var written int64
+		written, e = io.Copy(out, io.LimitReader(rc, limit+1))
 		out.Close()
 		rc.Close()
 		if e != nil {
 			return "", "", e
 		}
+		if written > limit {
+			_ = os.Remove(target)
+			return "", "", fmt.Errorf("备份包解压后超过安全大小限制")
+		}
+		extracted += written
 	}
 	if dbFile = filepath.Join(dstDir, "xianyu.db"); !fileExists(dbFile) {
 		return "", "", fmt.Errorf("备份包里没有数据库文件")
@@ -381,11 +426,13 @@ func extractBackup(path, dstDir string) (dbFile, attDir string, err error) {
 	return dbFile, attDir, nil
 }
 
+// fileExists 判断路径是否指向存在的普通文件。
 func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
 }
 
+// dirHasFiles 判断目录存在且至少包含一个条目。
 func dirHasFiles(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	return err == nil && len(entries) > 0
@@ -483,9 +530,12 @@ func handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 
 	db.Close()
 	if err := copyFile(restoreDB, dbPath); err != nil {
-		// 放回旧库，保持服务可用
-		_ = copyFile(oldTmp, dbPath)
-		_ = initDB()
+		// 放回旧库，保持服务可用；回滚本身失败必须告诉调用方，否则服务会带着半个库继续跑
+		if rbErr := rollbackDB(oldTmp); rbErr != nil {
+			log.Printf("恢复备份失败后回滚数据库也失败：%v", rbErr)
+			writeError(w, 500, "恢复失败，且回滚旧库也失败，请用 pre-restore 备份手动恢复："+rbErr.Error())
+			return
+		}
 		writeServerError(w, "写入备份数据库", err)
 		return
 	}
@@ -494,29 +544,49 @@ func handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		restoredAtts = copyAttachments(attDir)
 	}
 	if err := initDB(); err != nil {
-		_ = copyFile(oldTmp, dbPath)
-		_ = initDB()
+		if rbErr := rollbackDB(oldTmp); rbErr != nil {
+			log.Printf("恢复后打开数据库失败且回滚也失败：%v", rbErr)
+			writeError(w, 500, "恢复后打开数据库失败，且回滚旧库也失败，请用 pre-restore 备份手动恢复："+rbErr.Error())
+			return
+		}
 		writeServerError(w, "重新打开数据库", err)
 		return
 	}
 	apiReadCache.clearAll()
 
 	var items int
-	db.QueryRow("SELECT COUNT(*) FROM items").Scan(&items)
+	if err := db.QueryRow("SELECT COUNT(*) FROM items").Scan(&items); err != nil {
+		// 计数只用于回显，读不到不影响恢复结果，但要留下痕迹便于排查
+		log.Printf("恢复完成后统计记录数失败：%v", err)
+	}
 	writeJSON(w, map[string]interface{}{
 		"ok": true, "items": items, "attachments": restoredAtts,
 	})
 }
 
+// rollbackDB 把恢复前的数据库副本放回原位并重新打开，失败时返回具体原因，
+// 让调用方能把「恢复失败且回滚失败」这种最坏情况如实告诉用户。
+func rollbackDB(oldTmp string) error {
+	if err := copyFile(oldTmp, dbFilePath()); err != nil {
+		return fmt.Errorf("写回旧库失败：%w", err)
+	}
+	if err := initDB(); err != nil {
+		return fmt.Errorf("重新打开旧库失败：%w", err)
+	}
+	return nil
+}
+
 // copyFile 覆盖式复制，失败时删除半截目标，避免留下损坏文件。
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- src 由恢复流程传入固定数据库文件或受控临时路径。
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	os.MkdirAll(filepath.Dir(dst), 0755)
-	out, err := os.Create(dst)
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600) // #nosec G304 -- dst 由恢复流程传入固定数据库文件或受控临时路径。
 	if err != nil {
 		return err
 	}
@@ -535,7 +605,7 @@ func copyAttachments(srcDir string) int {
 		return 0
 	}
 	dstDir := attachmentsDir()
-	if err := os.MkdirAll(dstDir, 0755); err != nil {
+	if err := os.MkdirAll(dstDir, 0700); err != nil {
 		return 0
 	}
 	n := 0

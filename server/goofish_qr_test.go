@@ -2,6 +2,7 @@ package main
 
 import "testing"
 
+// TestPickQRCkPrefersGeneratedValue 验证选择、二维码、校验值、prefers、已生成、值相关回归场景。
 func TestPickQRCkPrefersGeneratedValue(t *testing.T) {
 	ck, same := gfPickQRCk("generated-key", "hsiz-key")
 	if ck != "generated-key" {
@@ -12,6 +13,7 @@ func TestPickQRCkPrefersGeneratedValue(t *testing.T) {
 	}
 }
 
+// TestPickQRCkFallsBackToHsiz 验证选择、二维码、校验值、falls、返回、到、hsiz相关回归场景。
 func TestPickQRCkFallsBackToHsiz(t *testing.T) {
 	ck, same := gfPickQRCk("", "hsiz-key")
 	if ck != "hsiz-key" || !same {

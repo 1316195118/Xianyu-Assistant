@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// TestReadCacheHitInvalidationAndNoCache 验证读取、缓存、命中、invalidation、与、无、缓存相关回归场景。
 func TestReadCacheHitInvalidationAndNoCache(t *testing.T) {
 	apiReadCache.clearAll()
 	var calls atomic.Int32
@@ -51,6 +52,7 @@ func TestReadCacheHitInvalidationAndNoCache(t *testing.T) {
 	}
 }
 
+// TestReadCacheDoesNotPersistResponseAcrossWrite 验证读取、缓存、是否、不、持久化、响应、across、写出相关回归场景。
 func TestReadCacheDoesNotPersistResponseAcrossWrite(t *testing.T) {
 	apiReadCache.clearAll()
 	var calls atomic.Int32
@@ -86,6 +88,7 @@ func TestReadCacheDoesNotPersistResponseAcrossWrite(t *testing.T) {
 	}
 }
 
+// TestReadCacheRecoversFlightAfterHandlerPanic 验证读取、缓存、恢复、在途请求、之后、handler、崩溃相关回归场景。
 func TestReadCacheRecoversFlightAfterHandlerPanic(t *testing.T) {
 	apiReadCache.clearAll()
 	shouldPanic := true
@@ -121,6 +124,7 @@ func TestReadCacheRecoversFlightAfterHandlerPanic(t *testing.T) {
 	}
 }
 
+// TestGroupUpdateRejectsStaleVersion 验证联单、更新、rejects、过期、版本相关回归场景。
 func TestGroupUpdateRejectsStaleVersion(t *testing.T) {
 	setupOperationsTest(t)
 	itemID, err := insertItem(&Item{Product: "并发联单测试", BuyPrice: 100, Quantity: 1}, defaultShopID, nowStr())
@@ -167,6 +171,7 @@ func TestGroupUpdateRejectsStaleVersion(t *testing.T) {
 	}
 }
 
+// TestLotMetaRejectsStaleVersion 验证批次、元数据、rejects、过期、版本相关回归场景。
 func TestLotMetaRejectsStaleVersion(t *testing.T) {
 	setupOperationsTest(t)
 	itemID, err := insertItem(&Item{Product: "批次并发测试", BuyPrice: 80, Quantity: 1}, defaultShopID, nowStr())
@@ -204,6 +209,7 @@ func TestLotMetaRejectsStaleVersion(t *testing.T) {
 	}
 }
 
+// TestTodoCenterCreatesQualitySnapshotAndAuditListsWrites 验证待办、中心、creates、质量、快照、与、审计、列出、写入相关回归场景。
 func TestTodoCenterCreatesQualitySnapshotAndAuditListsWrites(t *testing.T) {
 	setupOperationsTest(t)
 	_, err := insertItem(&Item{Product: "待办测试", SellPrice: 120, SellTime: nowStr()}, defaultShopID, nowStr())

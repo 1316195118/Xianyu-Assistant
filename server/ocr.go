@@ -113,6 +113,7 @@ func recognizeImage(data []byte, contentType string) (*OCRResult, error) {
 	return r, nil
 }
 
+// parseOCRJSON 从模型回复里截出第一段 JSON 并解码为识别结果。
 func parseOCRJSON(s string) (*OCRResult, error) {
 	s = strings.TrimSpace(s)
 	start := strings.Index(s, "{")

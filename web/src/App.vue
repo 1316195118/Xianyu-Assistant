@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineComponent, defineAsyncComponent, shallowRef, h } from 'vue'
+import { ref, computed, reactive, watch, nextTick, onMounted, onUnmounted, defineComponent, defineAsyncComponent, shallowRef, h } from 'vue'
 import Overview from './views/Overview.vue'
 
 // 首屏只加载概览；明细 / 联单 / 设置按需异步加载，减小首屏 JS。
@@ -40,6 +40,7 @@ const LoadFailed = defineComponent({
 // 分包缓存：同一次会话里只取一次；失败则清掉，重试时会重新发请求
 // （浏览器的模块注册表会把失败的 import 永久记为 rejected，必须靠这个换新的入口）。
 const chunkCache = new Map()
+// loadChunk 缓存动态导入结果，加载失败时移除缓存以允许重试。
 function loadChunk(key, loader) {
   if (chunkCache.has(key)) return chunkCache.get(key)
   const p = loader()
@@ -60,7 +61,9 @@ const lazyView = (key, loader) => defineComponent({
     const failed = ref(false)
     let tries = 0
     let watchdog = 0
+    // clear 取消动态组件加载超时计时器。
     const clear = () => { if (watchdog) { clearTimeout(watchdog); watchdog = 0 } }
+    // run 启动动态组件加载并在超时后显示失败占位。
     const run = () => {
       clear()
       // 兜底：8 秒还没落地就按失败处理，宁可给出口也不让人干等
@@ -77,6 +80,7 @@ const lazyView = (key, loader) => defineComponent({
     }
     run()
     onUnmounted(clear)
+    // retry 重置失败状态并重新加载动态组件。
     const retry = () => { tries = 0; failed.value = false; run() }
     return () => {
       if (failed.value) return h(LoadFailed, { onRetry: retry })
@@ -109,6 +113,7 @@ const panelLoaders = {
   priceCalc: () => import('./components/PriceCalc.vue'),
   reportPanel: () => import('./components/ReportPanel.vue')
 }
+// lazyPanel 创建按需加载的面板组件，避免首屏一次下载所有浮层。
 function lazyPanel(key) {
   return defineAsyncComponent({
     loader: () => loadChunk('panel:' + key, panelLoaders[key]),
@@ -141,7 +146,7 @@ import ShopSwitcher from './components/ShopSwitcher.vue'
 import SiteFooter from './components/SiteFooter.vue'
 import { activeId as activeShopId, loadShops, shops, globalSession, hasAnyPassword } from './shopStore'
 import { allShopsMode } from './shopScope'
-import { shopPickedThisSession, clearShopPicked } from './shopId'
+import { shopPickedThisSession, clearShopPicked, setShopId } from './shopId'
 import { syncPrefs } from './clientState'
 import { gfStatus, gfPanelOpen, gfRebindRequest } from './gfState'
 import { applyPageMeta } from './seo'
@@ -164,23 +169,28 @@ const KEYBOARD_INPUT_SELECTOR = [
   'textarea',
   '[contenteditable]:not([contenteditable="false"])'
 ].join(', ')
+// isKeyboardInput 判断目标元素是否会接收文字输入。
 function isKeyboardInput(target) {
   return target instanceof HTMLElement && target.matches(KEYBOARD_INPUT_SELECTOR)
 }
+// syncInputFocus 记录当前是否有输入框聚焦，供全局快捷键避让。
 function syncInputFocus() {
   inputFocused.value = isKeyboardInput(document.activeElement)
 }
+// onInputFocusIn 在输入框获得焦点时更新快捷键避让状态。
 function onInputFocusIn(event) {
   if (!isKeyboardInput(event.target)) return
   if (inputBlurTimer) clearTimeout(inputBlurTimer)
   inputFocused.value = true
 }
+// onInputFocusOut 在输入框失焦后重新检查实际焦点元素。
 function onInputFocusOut(event) {
   if (!isKeyboardInput(event.target)) return
   if (inputBlurTimer) clearTimeout(inputBlurTimer)
   // 焦点可能从一个输入框直接移到另一个，等浏览器更新 activeElement 后再判断
   inputBlurTimer = window.setTimeout(syncInputFocus, 0)
 }
+// hardReload 先注销旧 Service Worker，再强制刷新页面以获取最新入口资源。
 function hardReload() {
   try { location.reload() } catch (e) { location.href = '/' }
 }
@@ -213,6 +223,7 @@ watch(connected, (up) => {
   }, 2000)
 }, { immediate: true })
 
+// checkAuth 读取登录状态，并判断当前店铺是否需要先进入登录页。
 async function checkAuth() {
   try {
     const s = await api.authStatus()
@@ -225,6 +236,15 @@ async function checkAuth() {
     const shopCount = (s.shops || []).length
     let picked = 0
     try { picked = parseInt(localStorage.getItem('xy-shop') || '0', 10) || 0 } catch (e) { picked = 0 }
+
+    // 本地可能残留已经不存在的店铺 id（换库、恢复备份、换设备都会出现）。
+    // 带着它请求会一直 400，页面全是 0，看起来像数据丢了；这里按店铺列表校验，
+    // 无效就清掉并回落到默认店，不让用户自己去清站点数据。
+    if (picked && !(s.shops || []).some((x) => x.id === picked)) {
+      picked = 0
+      setShopId(0)
+      clearShopPicked()
+    }
 
     // 只要系统里有任何一个店铺设了密码，每次新开会话都必须先选店——
     // 否则会直接进上次那家，别人拿到链接就绕过了店铺选择。
@@ -244,6 +264,7 @@ async function checkAuth() {
     authChecking.value = false
   }
 }
+// onUnauthorized 收到 401 时关闭编辑浮层并显示登录页。
 function onUnauthorized() { needLogin.value = true; showModal.value = false }
 
 // 首屏不一次性拉取所有视图和弹窗。只对用户即将进入的导航做轻量预取，
@@ -252,6 +273,7 @@ function prefetchView(key) {
   if (navigator.onLine === false || !viewLoaders[key]) return
   try { loadChunk(key, viewLoaders[key]).catch(() => {}) } catch (e) { /* 忽略预取失败 */ }
 }
+// prefetchPanel 在用户可能打开前预取面板代码，失败时保持静默。
 function prefetchPanel(key) {
   if (navigator.onLine === false || !panelLoaders[key]) return
   try { loadChunk('panel:' + key, panelLoaders[key]).catch(() => {}) } catch (e) { /* 忽略预取失败 */ }
@@ -266,6 +288,7 @@ let lastSyncToast = 0
 // 300ms 内合并成一次刷新，体感完全一样，请求量按事件数下降。
 let bumpTimer = null
 let bumpPending = false
+// bumpCoalesced 合并短时间内的多个刷新信号，避免级联重复请求。
 function bumpCoalesced() {
   if (bumpTimer) clearTimeout(bumpTimer)
   bumpTimer = setTimeout(() => {
@@ -275,10 +298,64 @@ function bumpCoalesced() {
     bump()
   }, 300)
 }
+// onVisibilityChange 在页面重新可见时恢复实时连接和待处理刷新。
 function onVisibilityChange() {
   if (!document.hidden && bumpPending) { bumpPending = false; bump() }
 }
 document.addEventListener('visibilitychange', onVisibilityChange)
+
+// ---------- 切页进度条 ----------
+// 分包已经在缓存里时切页是瞬时的，这时候闪一下细条反而脏，所以只给「真的在等」的情况
+// 显示：等满 120ms 才出现，越接近 90% 走得越慢，视图挂载后再补到 100% 淡出。
+const routeBar = reactive({ active: false, pct: 0 })
+let routeBarDelay = 0
+let routeBarTick = 0
+let routeBarSeq = 0
+// beginRouteProgress 开始计时；120ms 内切完则不会真的显示进度条。
+function beginRouteProgress() {
+  const seq = ++routeBarSeq
+  clearTimeout(routeBarDelay)
+  routeBarDelay = setTimeout(() => {
+    if (seq !== routeBarSeq) return
+    routeBar.active = true
+    routeBar.pct = 30
+    routeBarTick = setInterval(() => {
+      routeBar.pct = Math.min(90, routeBar.pct + Math.max(1, (90 - routeBar.pct) * 0.14))
+    }, 160)
+  }, 120)
+}
+// endRouteProgress 收尾并淡出；重复调用只认最后一次切换。
+function endRouteProgress() {
+  routeBarSeq++
+  clearTimeout(routeBarDelay)
+  if (!routeBar.active) return
+  clearInterval(routeBarTick)
+  routeBar.pct = 100
+  setTimeout(() => { routeBar.active = false; routeBar.pct = 0 }, 280)
+}
+
+// ---------- 新记录胶囊 ----------
+// 别人写入数据时，如果用户正读到列表深处，直接重拉会让人失去位置；
+// 先攒着并提示「↑ N 条新记录」，点击或自己滑回顶部时再统一刷新。
+const pendingChanges = ref(0)
+const changeHoldViews = new Set(['overview', 'records', 'groups', 'consign'])
+// holdChangesUntilTop 判断当前是否该把变更攒起来而不是立即重拉。
+function holdChangesUntilTop() {
+  return window.scrollY > 240 && changeHoldViews.has(view.value) && !needLogin.value
+}
+// applyPendingChanges 应用攒下的变更并清空提示。
+function applyPendingChanges() {
+  if (!pendingChanges.value) return
+  pendingChanges.value = 0
+  bumpPending = false
+  bump()
+}
+// jumpToNewRecords 回到顶部并立即刷新。
+function jumpToNewRecords() {
+  try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch (e) { window.scrollTo(0, 0) }
+  applyPendingChanges()
+}
+
 // 顶栏闲鱼状态点：在任意页面都能看到绑定是否失效，点一下直达绑定弹窗
 async function loadGfStatus() {
   try {
@@ -294,6 +371,7 @@ async function loadGfStatus() {
     }
   } catch (e) { /* 未选店 / 未登录时顶栏不显示状态，不影响主流程 */ }
 }
+// openGfPanel 打开闲鱼同步面板，可选择直接进入重新绑定流程。
 function openGfPanel(rebind = false) {
   switchView('settings')
   gfRebindRequest.value = !!rebind
@@ -309,6 +387,7 @@ const gfTip = computed(() => {
   return '闲鱼未绑定，点击去绑定'
 })
 
+// startRealtime 订阅服务器实时事件并展示同步状态或变更提示。
 function startRealtime() {
   connectRealtime()
   offRealtime = onRealtime((ev) => {
@@ -327,6 +406,11 @@ function startRealtime() {
       return
     }
     if (ev.actor && ev.actor === clientId) return
+    // 用户正读到列表深处：先攒着，顶部出胶囊，别把他正在看的内容换掉
+    if (holdChangesUntilTop()) {
+      pendingChanges.value = Math.min(99, pendingChanges.value + 1)
+      return
+    }
     bumpCoalesced()
     // 正在编辑时提醒冲突风险，但不打断输入
     const now = Date.now()
@@ -354,11 +438,13 @@ watch(activeShopId, () => {
   connectRealtime()
 })
 
+// scheduleDailyUpdateCheck 延迟启动每日版本检查，避免阻塞首屏。
 function scheduleDailyUpdateCheck(delay = 3500) {
   if (dailyUpdateTimer) clearTimeout(dailyUpdateTimer)
   dailyUpdateTimer = setTimeout(runDailyUpdateCheck, delay)
 }
 
+// runDailyUpdateCheck 每天最多检查一次新版本并提示用户。
 async function runDailyUpdateCheck() {
   dailyUpdateTimer = 0
   if (!globalSession.value) return
@@ -423,6 +509,8 @@ onMounted(() => {
 })
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  clearTimeout(routeBarDelay)
+  clearInterval(routeBarTick)
   if (bumpTimer) clearTimeout(bumpTimer)
   bumpTimer = null
   if (dailyUpdateTimer) clearTimeout(dailyUpdateTimer)
@@ -448,7 +536,9 @@ onUnmounted(() => {
   window.removeEventListener('paste', onPaste)
   document.body.classList.remove('overlay-open')
 })
+// onLoginSuccess 关闭登录页并刷新当前业务数据。
 function onLoginSuccess() { needLogin.value = false; bump() }
+// doLogout 调用服务端登出，并清理当前页面会话状态。
 async function doLogout() {
   try { await api.logout() } catch (e) { /* ignore */ }
   clearShopPicked()
@@ -456,6 +546,7 @@ async function doLogout() {
 }
 
 const validViews = ['overview', 'records', 'groups', 'consign', 'operations', 'settings']
+// hashView 将 URL 哈希规范化为受支持的页面名称。
 const hashView = (h) => {
   const v = h.replace('#', '').replace('-add', '')
   return validViews.includes(v) ? v : 'overview'
@@ -494,10 +585,14 @@ const scrollPos = {}
 let pendingScroll = null
 // 回到顶部：手机端列表翻过一屏后，回顶只能一路往上划，给个按钮
 const showToTop = ref(false)
+// onScroll 根据滚动位置更新返回顶部按钮和吸顶状态。
 function onScroll() {
   scrolled.value = window.scrollY > 4
   showToTop.value = window.scrollY > 420
+  // 自己滑回顶部就不再拦着刷新：用户已经准备好看新内容了
+  if (pendingChanges.value && window.scrollY < 80) applyPendingChanges()
 }
+// toTop 平滑滚动回页面顶部。
 function toTop() {
   showToTop.value = false
   try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch (e) { window.scrollTo(0, 0) }
@@ -523,6 +618,7 @@ let pullStart = null   // { x, y }
 let pullActive = false // 是否已判定成「下拉」，判定前不抢手势
 // 所有浮层的遮罩类。少列一个，那个弹层里往下拖就会触发下拉刷新。
 const OVERLAY_SELECTOR = '.modal-mask, .gd-mask, .gs-mask, .gp-mask, .cmd-mask, .cp-mask, .iv-mask, .ali-mask, .confirm-mask'
+// pullBlocked 判断当前触摸位置是否处于可滚动区域等下拉刷新禁用场景。
 function pullBlocked() {
   if (overlayOpen.value || needLogin.value) return true
   if (document.body.classList.contains('overlay-open')) return true
@@ -539,12 +635,14 @@ function touchInScroller(target) {
   }
   return false
 }
+// onPullStart 记录移动端下拉刷新手势起点。
 function onPullStart(e) {
   pullActive = false
   if (pullBusy.value || pullBlocked() || window.scrollY > 0 || e.touches.length !== 1) return
   if (touchInScroller(e.target)) return
   pullStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
 }
+// onPullMove 根据下拉距离更新刷新提示状态。
 function onPullMove(e) {
   if (!pullStart) return
   const t = e.touches[0]
@@ -565,6 +663,7 @@ function onPullMove(e) {
   if (e.cancelable && !isIOSStandalone) e.preventDefault()
   pullDist.value = Math.max(0, Math.min(96, dy * 0.5))
 }
+// onPullEnd 在达到阈值时触发刷新，并复位下拉手势。
 function onPullEnd() {
   if (!pullStart) return
   pullStart = null
@@ -593,6 +692,7 @@ const isStandalone = typeof window !== 'undefined' && window.matchMedia
 // 加载失败给一条 toast，不要像以前那样卡在空白上。
 const batchOpen = ref(false)
 const BatchImportComp = shallowRef(null)
+// openBatch 打开批量导入文件选择器。
 async function openBatch() {
   if (!BatchImportComp.value) {
     try {
@@ -608,6 +708,7 @@ async function openBatch() {
 // 装不装是用户自己的事，但不该无限期地劝：从第一次提示起最多劝 7 天，
 // 之后自动不再出现（想装随时能从浏览器菜单装）。点「以后」则是永久不再提示。
 const INSTALL_TTL = 7 * 24 * 60 * 60 * 1000
+// installPromptExpired 判断用户是否在短期内关闭过安装提示。
 function installPromptExpired() {
   let first = 0
   try { first = parseInt(localStorage.getItem('xy-install-first') || '0', 10) || 0 } catch (e) { first = 0 }
@@ -617,6 +718,7 @@ function installPromptExpired() {
   }
   return Date.now() - first > INSTALL_TTL
 }
+// onBeforeInstall 接管浏览器安装事件并保存可延迟触发的提示。
 function onBeforeInstall(e) {
   e.preventDefault()
   installEvt.value = e
@@ -629,6 +731,7 @@ function onBeforeInstall(e) {
   if (installPromptExpired()) return
   showInstall.value = true
 }
+// doInstall 调用浏览器安装提示并处理用户选择。
 async function doInstall() {
   if (!installEvt.value) return
   installEvt.value.prompt()
@@ -638,6 +741,7 @@ async function doInstall() {
   exposeInstall()
   notify(outcome === 'accepted' ? '已安装到桌面' : '已取消安装', false, null, { tone: outcome === 'accepted' ? 'success' : 'info' })
 }
+// dismissInstall 关闭安装提示并记录免打扰时间。
 function dismissInstall() {
   showInstall.value = false
   // 「以后」= 本次会话不再提示，但不永久封死设置页入口：
@@ -703,28 +807,41 @@ const commands = computed(() => [
   { id: 'report', label: '生成周报 / 月报', desc: '一键整理可复制的经营小结', icon: 'M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3M8 3v4M16 3v4M4 9h16M9 14l2 2 4-4', hint: '工具', keywords: 'report 周报 月报 报告 总结 复制 工具', run: () => { reportOpen.value = true } }
 ])
 
+// setHash 使用 replaceState 更新地址栏页面标识，避免污染历史记录。
 function setHash(h) { if (location.hash !== h) history.replaceState(null, '', h) }
+// hashFor 返回页面名称对应的 URL 哈希。
 function hashFor(v, add = false) { return '#' + v + (add ? '-add' : '') }
+// onHash 响应地址栏变化并切换到对应页面或新增浮层。
 function onHash() {
   const h = location.hash
   if (h.endsWith('-add')) { editing.value = null; showModal.value = true; return }
   showModal.value = false
   const v = hashView(h)
   if (v === view.value) return
+  applyPendingChanges()
   scrollPos[view.value] = window.scrollY
+  beginRouteProgress()
   view.value = v
   pendingScroll = scrollPos[v] || 0
+  const loader = viewLoaders[v]
+  if (loader) {
+    loadChunk(v, loader).then(() => requestAnimationFrame(endRouteProgress)).catch(endRouteProgress)
+  } else {
+    nextTick(() => requestAnimationFrame(endRouteProgress))
+  }
 }
 // 反馈队列：连续操作不再互相覆盖，最多同时保留 3 条；带撤销动作的提示停留更久
 // 内容去重：同一动作常在组件内 emit 一次、父组件再提示一次（措辞略有差异）。
 // 归一化后 1.2 秒内相同的文本只保留一条，避免面板内联消息与 Toast 双发刷屏。
 const recentToasts = new Map()
+// normalizeToastText 合并空白并限制提示文本长度，保持浮层布局稳定。
 function normalizeToastText(text) {
   return String(text || '')
     .replace(/[\s，。、：:！!？?；;·—\-（）()【】\[\]「」]/g, '')
     .replace(/已成功|成功|完成|已/g, '')
     .slice(0, 40)
 }
+// notify 显示带类型和可选操作的提示条，并自动清理过期提示。
 function notify(text, err = false, action = null, opts = {}) {
   const norm = normalizeToastText(text)
   const now = Date.now()
@@ -750,10 +867,12 @@ function notify(text, err = false, action = null, opts = {}) {
   }
   setTimeout(() => removeToast(id), ttl)
 }
+// removeToast 按编号关闭提示条并清理其定时器。
 function removeToast(id) {
   const i = toasts.value.findIndex(t => t.id === id)
   if (i >= 0) toasts.value.splice(i, 1)
 }
+// runToastAction 执行提示条按钮操作并关闭该提示。
 async function runToastAction(t) {
   if (!t.action || t.busy) return
   t.busy = true
@@ -761,11 +880,14 @@ async function runToastAction(t) {
   catch (e) { notify('撤销失败：' + (e.message || '未知错误'), true) }
   finally { t.busy = false; removeToast(t.id) }
 }
+// bump 请求概览和各业务页面刷新数据。
 function bump() { refreshKey.value++ }
+// loadTodoCount 刷新侧栏待办角标数量。
 async function loadTodoCount() {
   try { todoCount.value = Number((await api.todoCount()).unlinked) || 0 } catch (e) { todoCount.value = 0 }
 }
 watch(refreshKey, loadTodoCount)
+// openAdd 打开新增记录浮层并重置编辑目标。
 function openAdd(prefill = null, initialFile = null) {
   // @click="openAdd" 会把 MouseEvent 传进来，不能当成预填数据
   const pf = prefill && typeof prefill === 'object' && !(prefill instanceof Event) && 'sell_price' in prefill ? prefill : null
@@ -775,11 +897,13 @@ function openAdd(prefill = null, initialFile = null) {
   showModal.value = true
   setHash(hashFor(view.value, true))
 }
+// openAddWithFile 打开新增记录浮层并预填待识别图片。
 function openAddWithFile(file) {
   if (!(file instanceof Blob)) return
   openAdd(null, file)
   notify('截图已带入，正在识别…', false, null, { tone: 'info' })
 }
+// onPaste 从剪贴板图片或文本启动记录录入。
 function onPaste(e) {
   if (!e.clipboardData || showModal.value) return
   const item = Array.from(e.clipboardData.items || []).find((x) => x.kind === 'file' && x.type.startsWith('image/'))
@@ -789,6 +913,7 @@ function onPaste(e) {
   e.preventDefault()
   openAddWithFile(file)
 }
+// consumeSharedImage 读取系统分享或启动参数携带的图片。
 async function consumeSharedImage() {
   if (!('caches' in window)) return
   try {
@@ -806,12 +931,14 @@ async function consumeSharedImage() {
 }
 // 定价速算「用这个价录入」：关掉工具，带着结果打开录入弹窗
 function onCalcUse(data) { openAdd(data) }
+// openEdit 载入指定记录并打开编辑浮层。
 function openEdit(r) { viewOnly.value = false; editing.value = r; showModal.value = true }
 // 联单里点订单：默认「查看」，要看腻了再点弹窗里的「编辑」。
 // 和明细/联单页显式的编辑按钮区分开，避免手一滑就改到账。
 function openViewRecord(r) { viewOnly.value = true; editing.value = r; showModal.value = true }
 // 关闭时先让 Transition 走完离场动画，再清空编辑数据，避免淡出过程中表单闪成空白
 function closeModal() { showModal.value = false; viewOnly.value = false; calcPrefill.value = null; sharedFile.value = null; setHash(hashFor(view.value)) }
+// clearEditing 清空当前编辑目标及其临时状态。
 function clearEditing() { editing.value = null }
 // 统一键盘调度：确认框打开时不干预，Esc 交由 ConfirmHost 处理
 function onGlobalKey(e) {
@@ -842,12 +969,14 @@ function onShortcut(e) {
 // 静态资源 build 更新由 SW 静默处理，不再弹「刷新页面」提示：
 // 与每日版本检查的「发现新版本」重复，且两条提示的行动指引互相矛盾。
 function onUpdate() { /* 静默 */ }
+// onBatchDone 关闭批量导入浮层并刷新受影响的页面。
 function onBatchDone(n) {
   // 不在这里关闭面板：用户还要看「成功 N 条 / 失败原因」的汇总，
   // 由面板上的「完成」按钮负责关闭。
   bump()
   if (n > 0) notify(`已批量导入 ${n} 条记录`)
 }
+// onSaved 关闭编辑浮层、定位新记录并刷新各页面数据。
 function onSaved(info) {
   closeModal()
   // 保存后一律不定位：以前「新增」会把列表过滤成只剩刚存的那一条（顶上一个
@@ -870,6 +999,7 @@ function onSaved(info) {
 // 兜住数据异步加载导致的高度变化，避免 scrollTo 被截断。
 function applyScroll(target) {
   let tries = 0
+  // tick 每秒更新同步恢复倒计时。
   const tick = () => {
     window.scrollTo(0, target)
     if (Math.abs(window.scrollY - target) <= 2 || ++tries >= 10) return
@@ -877,22 +1007,36 @@ function applyScroll(target) {
   }
   tick()
 }
+// switchView 切换主页面并同步 URL 哈希。
 function switchView(v) {
   if (v === view.value) return
+  // 换页时先应用攒下的变更：新页面本来就该显示最新数据
+  applyPendingChanges()
   scrollPos[view.value] = window.scrollY
+  beginRouteProgress()
   view.value = v
   setHash(hashFor(v))
   pendingScroll = scrollPos[v] || 0
+  // 分包请求与懒加载组件共用同一份缓存，这里只是借它的完成时机收尾进度条
+  const loader = viewLoaders[v]
+  if (loader) {
+    loadChunk(v, loader).then(() => requestAnimationFrame(endRouteProgress)).catch(endRouteProgress)
+  } else {
+    nextTick(() => requestAnimationFrame(endRouteProgress))
+  }
 }
+// gotoConsign 打开寄卖页并可预选指定归属人。
 function gotoConsign(source) {
   consignTab.value = source === '代采' || source === '代买' ? 'buy' : 'sell'
   consignFocusNonce.value++
   switchView('consign')
 }
+// gotoOperations 打开经营中心的指定页签。
 function gotoOperations(tab = 'health') {
   operationsTab.value = tab || 'health'
   switchView('operations')
 }
+// gotoSettings 打开设置页并可定位到指定分组。
 function gotoSettings(panel = '') {
   settingsFocusPanel.value = panel || ''
   settingsFocusNonce.value++
@@ -908,6 +1052,7 @@ function onPageEntered() {
   applyScroll(target)
 }
 watch(view, () => { nextTick(() => requestAnimationFrame(onPageEntered)) })
+// gotoGroup 打开指定联单的详情。
 function gotoGroup(id) { focusGroupId.value = id; switchView('groups') }
 // 首页「最近记录」点商品名：跳到明细并把那条记录高亮闪电一下
 // 首页「商品利润排行」点某一行：跳到明细并按该商品过滤。
@@ -930,11 +1075,13 @@ function gotoRecords(preset) {
   focusNonce.value++
   switchView('records')
 }
+// gotoRecord 在明细页定位并高亮指定记录。
 function gotoRecord(id) {
   if (!id) return
   highlightId.value = id
   switchView('records')
 }
+// goSettingsFromModal 关闭当前录入浮层并跳转到相关设置分组。
 function goSettingsFromModal() {
   closeModal(); switchView('settings')
   notify('可在「识别引擎」中切换，然后重新上传截图')
@@ -950,6 +1097,13 @@ function goSettingsFromModal() {
   </div>
   <LoginView v-else-if="needLogin" @success="onLoginSuccess" />
   <div v-else class="app-shell" :class="{ 'install-on': showInstall }">
+    <!-- 切页进度条与新记录胶囊都贴在顶栏下方，用 fixed 定位，不占布局高度 -->
+    <div v-if="routeBar.active" class="route-bar" :style="{ width: routeBar.pct + '%' }" aria-hidden="true"></div>
+    <button v-if="pendingChanges" type="button" class="new-pill" @click="jumpToNewRecords"
+            :aria-label="`有 ${pendingChanges} 条新记录，点击回到顶部查看`">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg>
+      <span>{{ pendingChanges > 9 ? '9+' : pendingChanges }} 条新记录</span>
+    </button>
     <!-- 桌面侧边栏 -->
     <aside class="sidebar">
       <div class="side-brand">

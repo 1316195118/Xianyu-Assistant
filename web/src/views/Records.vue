@@ -17,6 +17,7 @@ const q = ref('')
 const type = ref('')
 // 底部导航「明细」红点的来源：这些卖单还没挂成本，利润只能按 0 算
 const todoUnlinked = ref(0)
+// loadTodo 刷新未挂成本卖单等明细页待办数量。
 async function loadTodo() {
   try { todoUnlinked.value = Number((await api.todoCount()).unlinked) || 0 } catch (e) { todoUnlinked.value = 0 }
 }
@@ -42,6 +43,9 @@ const total = ref(0)
 // 桌面端由 CSS 强制展开，这个开关只作用于窄屏。
 const sumOpen = ref(false)
 const items = ref([])
+// 翻页后给列表换 key，让新一页的行重新挂载，从而播一次错开入场
+const pageToken = ref(0)
+let animateNextPage = false
 const sum = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -52,6 +56,7 @@ const selectMode = ref(false)
 const expanded = ref(null)
 // 全屏看图：记录当前查看的图片地址（原图，viewer 里可自由缩放）
 const viewerSrc = ref('')
+// openImage 使用原图地址打开当前记录附件查看器。
 function openImage(r) { if (r.attachment) viewerSrc.value = api.attachmentUrl(r.id, { file: r.attachment }) }
 // 缩略图地址：列表里只拉 160px，详情里拉 720px，都带内容指纹可强缓存
 function thumbUrl(r, w) { return api.attachmentUrl(r.id, { w, file: r.attachment }) }
@@ -78,6 +83,7 @@ const activeRange = ref(0)
 const filterOpen = ref(false)
 
 let settingRange = false
+// applyRange 按预设天数生成闭区间交易日期筛选。
 function applyRange(days, idx) {
   settingRange = true
   activeRange.value = idx
@@ -85,6 +91,7 @@ function applyRange(days, idx) {
   else if (days === -1) { from.value = new Date().getFullYear() + '-01-01'; to.value = todayStr() }
   else {
     const d = new Date(); d.setDate(d.getDate() - days)
+    // p 将日期分量补齐为两位。
     const p = x => String(x).padStart(2, '0')
     from.value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
     to.value = todayStr()
@@ -94,6 +101,7 @@ function applyRange(days, idx) {
 }
 let timer = null
 let loadSeq = 0
+// params 构造明细列表请求的筛选参数。
 function params(extra = {}) {
   const p = { page: page.value, page_size: pageSize.value, sort: sort.value, order: order.value }
   // 商品跳转优先用 pn（product_norm 精确命中），此时 q 只是搜索框回显，不能参与过滤
@@ -108,6 +116,7 @@ function params(extra = {}) {
   return { ...p, ...extra }
 }
 let lastLoadedAt = 0
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   // 请求序号：实时同步与手动刷新可能并发，先发的后到会把新数据覆盖成旧的。
   // 只认最后一次发起的请求，过期的响应直接丢弃。
@@ -138,6 +147,7 @@ async function load() {
       }
     }
     groupMap.value = gm
+    if (animateNextPage) { animateNextPage = false; pageToken.value++ }
   } catch (e) {
     if (seq === loadSeq) error.value = e.message || '加载失败'
   }
@@ -165,6 +175,7 @@ async function load() {
 // 删除先淡出再刷新：直接消失会让人怀疑「到底删掉了没有」
 const leaving = ref([])
 let leaveTimer = 0
+// markLeaving 先播放删除离场动画，再结束异步删除流程。
 function markLeaving(ids) {
   leaving.value = ids.slice()
   clearTimeout(leaveTimer)
@@ -178,6 +189,7 @@ const costQ = ref('')
 const costBusy = ref(false)
 const costFlash = ref(false)   // 挂成本成功后列表闪一下，给出"改了"的反馈
 const costList = ref([])
+// unitOf 返回买进单的有效件数，缺失或非法时按一件处理。
 const unitOf = (p) => {
   const q = Number(p.quantity) > 0 ? Number(p.quantity) : 1
   return ((Number(p.buy_price) || 0) + (Number(p.buy_shipping) || 0)) / q
@@ -187,12 +199,14 @@ const costCandidates = computed(() => {
   if (!k) return costList.value.slice(0, 30)
   return costList.value.filter((p) => ((p.product || '') + (p.buy_order_no || '') + (p.buy_counterparty || '')).toLowerCase().includes(k)).slice(0, 30)
 })
+// openCostPicker 加载未售买进单并打开成本关联选择器。
 async function openCostPicker() {
   if (!selected.value.length) { emit('notify', '先勾选要挂成本的卖单', true); return }
   costOpen.value = true
   costQ.value = ''
   try { costList.value = (await api.purchases()).items || [] } catch (e) { costList.value = [] }
 }
+// linkTo 将选中卖单关联到指定买进单并刷新明细。
 async function linkTo(p) {
   if (costBusy.value) return
   costBusy.value = true
@@ -234,6 +248,7 @@ async function applyCostFree(rows, free) {
   }
 }
 const FREE_MSG = '代卖、寄卖、赠送这类本来就没有货品成本的单，标记后不再提示「未挂成本」，利润按销售额全额计（只扣运费和服务费）。随时可以取消。'
+// toggleCostFree 批量设置或取消选中卖单的“无货品成本”标记。
 async function toggleCostFree() {
   const rows = selectedRows.value
   if (!rows.length) { emit('notify', '先勾选要标记的卖单', true); return }
@@ -276,6 +291,7 @@ const autoPicked = computed(() => autoRows.value.filter((r) => r._pick && r._pur
 const autoPickable = computed(() => autoRows.value.filter((r) => !!r.suggest))
 const autoUnmatched = computed(() => autoRows.value.filter((r) => !r.suggest))
 const showUnmatched = ref(false)
+// openAutoLink 获取卖单与买进单的自动成本匹配建议。
 async function openAutoLink() {
   autoOpen.value = true
   autoLoading.value = true
@@ -303,6 +319,7 @@ const estimateMode = ref(false)
 const estimatePct = ref(70)
 const estimateRows = ref([])
 const estimatePicked = computed(() => estimateRows.value.filter((r) => r._pick && Number(r._cost) > 0))
+// enterEstimate 将无法自动匹配的卖单转入按售价比例估算成本流程。
 function enterEstimate() {
   estimateMode.value = true
   estimateRows.value = autoUnmatched.value.map((r) => ({
@@ -313,12 +330,14 @@ function enterEstimate() {
     _pick: true
   }))
 }
+// applyPct 按选定售价比例重算每条待估成本。
 function applyPct() {
   const pct = Number(estimatePct.value) || 0
   for (const r of estimateRows.value) {
     r._cost = Math.round((Number(r.sale_price) || 0) * pct) / 100
   }
 }
+// submitEstimate 确认后批量写入估算单件成本。
 async function submitEstimate() {
   const items = estimatePicked.value.map((r) => ({ sale_id: r.sale_id, unit_cost: Number(r._cost) }))
   if (!items.length) return
@@ -336,11 +355,13 @@ async function submitEstimate() {
     autoBusy.value = false
   }
 }
+// autoToggleAll 全选或取消选择可自动关联的匹配建议。
 function autoToggleAll(on) {
   for (const r of autoRows.value) {
     if (r.suggest) r._pick = on
   }
 }
+// applyAutoLink 提交用户确认的自动成本关联。
 async function applyAutoLink() {
   const links = autoPicked.value.map((r) => ({ sale_id: r.sale_id, purchase_id: r._purchase }))
   if (!links.length) return
@@ -358,9 +379,11 @@ async function applyAutoLink() {
     autoBusy.value = false
   }
 }
+// clearFocus 退出单条记录定位模式并恢复普通分页列表。
 function clearFocus() { focusId.value = 0; pendingFlash = 0; page.value = 1; load() }
 let pendingFlash = 0
 let flashTimer = 0
+// tryFlash 在目标记录渲染后滚动定位并触发高亮动画。
 function tryFlash() {
   if (!pendingFlash) return
   const el = document.querySelector(`[data-rid="${pendingFlash}"]`)
@@ -387,6 +410,7 @@ watch(() => props.highlightId, (id) => {
   page.value = 1
   load()
 }, { immediate: true })
+// reload 刷新当前明细页，可按需重置到第一页。
 function reload(reset = true) { if (reset) page.value = 1; load() }
 // 从首页「商品利润排行」点某一行进来：按商品过滤，直接看到这个商品的全部单据。
 // 明细页是 v-if + key 重建的，挂载时 focusQuery 已经有值、之后不会再变，
@@ -426,10 +450,12 @@ watch(q, () => {
 // 只对翻页生效，筛选/排序走 reload(true) 仍回第一页顶部。
 const recordsCardRef = ref(null)
 let pagingToTop = false
+// turnPage 在有效页码范围内切换上一页或下一页。
 function turnPage(delta) {
   const next = page.value + delta
   if (next < 1 || next > totalPages()) return
   pagingToTop = true
+  animateNextPage = true
   page.value = next
   load()
 }
@@ -444,6 +470,7 @@ function scrollToListTop() {
   y = Math.max(y, 0)
   try { window.scrollTo({ top: y, behavior: 'smooth' }) } catch (e) { window.scrollTo(0, y) }
 }
+// onSearchInput 对连续输入做防抖后重新查询明细。
 function onSearchInput() { clearTimeout(timer); timer = setTimeout(() => reload(true), 300) }
 // 卡片上的「同商品」：按这个商品的归一化名精确筛出全部单据。
 // 走 productFilter（pn 参数）而不是搜索框 LIKE——同名不同写法（空格/大小写/标点）也能一起筛出来。
@@ -471,6 +498,7 @@ function clearSearch() {
   productFilter.value = null
   reload(true)
 }
+// clearFilters 清空搜索、日期、金额和类型筛选。
 function clearFilters() {
   q.value = ''; type.value = ''; from.value = ''; to.value = ''
   minAmount.value = ''; maxAmount.value = ''
@@ -492,6 +520,7 @@ watch([sort, order], () => {
   })
 })
 
+// totalPages 根据总记录数和每页条数计算最小为一页的页数。
 const totalPages = () => Math.max(1, Math.ceil(total.value / pageSize.value))
 const allChecked = computed(() => items.value.length > 0 && items.value.every(i => selected.value.includes(i.id)))
 const hasFilters = computed(() => !!(q.value.trim() || type.value || from.value || to.value || minAmount.value || maxAmount.value))
@@ -502,6 +531,7 @@ const visibleColCount = computed(() => 7 + (showCols.value.shot ? 1 : 0) + (show
 const moneyColSpan = computed(() => 3 + (showCols.value.shipping ? 1 : 0) + (showCols.value.fee ? 1 : 0))
 const activeFilterCount = computed(() => [q.value.trim(), type.value, from.value, to.value, minAmount.value, maxAmount.value].filter(v => v !== '' && v != null).length)
 const filteredProfit = computed(() => Number(sum.value?.total_profit) || 0)
+// toggleAll 全选或取消选择当前页记录。
 function toggleAll() {
   if (allChecked.value) selected.value = []
   else selected.value = items.value.map(i => i.id)
@@ -509,6 +539,7 @@ function toggleAll() {
 // 选中清空就退出选择模式（批量删除、切换筛选等都会清空）
 watch(() => selected.value.length, (n) => { if (!n) selectMode.value = false })
 
+// toggleOne 切换单条记录的选择状态。
 function toggleOne(id) {
   const i = selected.value.indexOf(id)
   if (i >= 0) selected.value.splice(i, 1); else selected.value.push(id)
@@ -519,6 +550,7 @@ function toggleOne(id) {
   }
 }
 
+// del 删除当前选中的数据。
 async function del(r) {
   if (blockIfSettled(r, '删除')) return
   const ok = await confirm({
@@ -542,6 +574,7 @@ async function del(r) {
     load()
   } catch (e) { emit('notify', '删除失败：' + e.message, true) }
 }
+// batchDel 确认后批量删除选中记录，并提供撤销入口。
 async function batchDel() {
   if (!selected.value.length) return
   const locked = items.value.filter(i => selected.value.includes(i.id) && groupSettled(i))
@@ -575,6 +608,7 @@ async function batchDel() {
 // 导出三个入口共用一套「忙碌 → 完成 / 失败」反馈：
 // 以前点完只有浏览器自己的下载条，手机上完全看不出点没点上。
 const exporting = ref('')   // '' | 'csv' | 'columns' | 'profit'
+// runExport 按当前筛选条件和可见列下载 CSV 或 Excel 文件。
 async function runExport(which, url, fallbackName, doneText) {
   if (exporting.value) return
   exporting.value = which
@@ -587,6 +621,7 @@ async function runExport(which, url, fallbackName, doneText) {
     exporting.value = ''
   }
 }
+// exportCsv 使用当前筛选条件导出 CSV。
 async function exportCsv() {
   const p = new URLSearchParams({ format: 'csv', scope: 'filtered' })
   // 直链下载带不了请求头，店铺必须显式放进 query
@@ -606,11 +641,15 @@ const counterpartyOf = (r) => {
   const name = r.has_sell ? (r.sell_counterparty || '') : (r.buy_counterparty || '')
   return String(name).trim()
 }
+// childCountOf 返回买进单已关联的卖单数量。
 const childCountOf = (id) => items.value.filter(i => i.parent_id === id).length
+// parentProduct 返回卖单关联买进单的商品名称。
 const parentProduct = (id) => (items.value.find(i => i.id === id) || {}).product || ''
+// groupsOf 返回指定记录所属联单的简要信息。
 const groupsOf = (id) => groupMap.value[id] || []
 // 「加入联单」：面板里要显示这些记录已经属于哪些联单
 const groupPickerIds = ref(null)
+// openGroupPicker 打开把选中记录加入联单的选择器。
 function openGroupPicker(ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean)
   if (!list.length) return
@@ -628,8 +667,11 @@ const groupMembership = computed(() => {
 // 单条完结（旧数据里的 settled_at）不再出章：现在卖单只要填了单件成本就算核算完成，
 // 不再有「单独完结」这个动作。
 const groupSettled = (r) => (groupsOf(r.id) || []).some(g => g.settled)
+// isExternalRecord 判断记录是否属于寄卖或代采等外部货品。
 const isExternalRecord = (r) => r?.source === '寄卖' || r?.source === '寄售' || r?.source === '代采' || r?.source === '代买'
+// isConsignment 判断记录是否属于寄卖业务流程。
 const isConsignment = (r) => r?.source === '寄卖' || r?.source === '寄售'
+// externalSettleText 生成外部货品当前结算状态的显示文案。
 const externalSettleText = (r) => isConsignment(r) ? '外部结算 · 去寄卖页结算' : '外部结算 · 去代采页收款'
 // 自动结算：卖单成本已经说得清（手填单件成本 / 标了无成本 / 两侧都填），
 // 不用包联单、也不用手动完结，后端统计时直接计入「已结算」。
@@ -666,6 +708,7 @@ function discardBlock(r) {
 
 // 弃单：这单作废，记录保留但不计任何钱
 const discarding = ref(0)
+// toggleDiscard 确认后标记或取消记录弃单状态。
 async function toggleDiscard(r) {
   if (discarding.value) return
   const blocked = discardBlock(r)
@@ -696,10 +739,12 @@ async function toggleDiscard(r) {
   }
 }
 
+// editRecord 在记录已完成结算时阻止不合适的直接编辑。
 function editRecord(r) {
   if (blockIfSettled(r, '编辑')) return
   emit('edit', r)
 }
+// blockIfSettled 对已结算记录显示提示并返回是否应阻止操作。
 function blockIfSettled(r, action = '修改') {
   if (!groupSettled(r)) return false
   emit('notify', `「${settledTitleOf(r)}」是已完结联单，${action}前请先在「联单」页把它重新开启`, true)
@@ -713,6 +758,7 @@ const sealDate = (r, t) => {
   const g = (groupsOf(r && r.id) || []).find((x) => x.settled) || {}
   return String(g.settled_at || '').slice(0, 10).replace(/-/g, '.')
 }
+// typeLabel 返回明细分类对应的中文名称。
 const typeLabel = (r) => isDiscarded(r) ? '弃单' : groupSettled(r) ? '完结单' : (r.has_sell ? '卖单' : '买单')
 // 详情面板里的结算状态：让「为什么这单算已结算」一目了然
 const settleStateOf = (r) => {
@@ -723,6 +769,7 @@ const settleStateOf = (r) => {
   if (!r.has_sell) return '不适用（还没卖出）'
   return '未结算 · 还没填成本'
 }
+// typeClass 返回明细分类对应的样式类名。
 const typeClass = (r) => isDiscarded(r) ? 'badge-discard' : groupSettled(r) ? 'badge-settled' : (r.has_sell ? 'badge-sell' : 'badge-buy')
 // 每行「买进价 / 到手价」按你的口径：
 // 第一格：卖出单看卖价、买进单看买价（它们都是这笔的「成交价」）
@@ -732,6 +779,7 @@ const typeClass = (r) => isDiscarded(r) ? 'badge-discard' : groupSettled(r) ? 'b
 // 单件成本的展示文案：手填的优先；没手填但联单有买进单，用分摊下来的成本；都没有就说没填。
 // 时间/昵称都为空的记录（纯买单常见）不渲染副标题行，否则会剩一个孤零零的「—」
 const hasMeta = (r) => !!(r && (r.deal_time || (r.has_sell ? r.sell_counterparty : r.buy_counterparty)))
+// unitCostText 格式化卖单单件成本并标记缺失状态。
 const unitCostText = (r) => {
   if (isExternalRecord(r)) return '不计入自有成本'
   const own = Number(r.unit_cost) || 0
@@ -740,11 +788,14 @@ const unitCostText = (r) => {
   if (alloc > 0) return fmtMoney(alloc) + '(联单分摊)'
   return '未填'
 }
+// rowBuyPrice 返回列表行应展示的买进价格。
 const rowBuyPrice = (r) => (r.has_sell ? (r.sell_price || 0) : (r.buy_price || 0))
+// rowNet 返回列表行应展示的到手金额。
 const rowNet = (r) => ((r.sell_price || 0) - (r.sell_shipping || 0) - (r.sell_fee || 0) - (r.sell_wuyou_fee || 0))
 // 中间格：卖单才是「到手价」；买单没有到手价，看的是总成本（买价 + 买运费）。
 // 以前买单这里放的是「买价 − 买运费」还标成到手价，既扣错方向也和汇总口径对不上。
 const rowMidLabel = (r) => isExternalRecord(r) ? '不计成本' : (r.has_sell ? '到手价' : '总成本')
+// rowMidValue 返回列表行中间信息列的展示值。
 const rowMidValue = (r) => isExternalRecord(r) ? 0 : (r.has_sell ? rowNet(r) : (r.cost || 0))
 // 卖单第三格：卖运费 + 软件服务费 + 无忧卖，正好是「卖出价 → 到手价」的差额
 const sellDeduct = (r) => (r.sell_shipping || 0) + (r.sell_fee || 0) + (r.sell_wuyou_fee || 0)
@@ -784,6 +835,7 @@ watch(showCols, (v) => {
   writePref('columns', v)
 }, { deep: true })
 const batchBusy = ref(false)
+// applyBatchEdit 将字段和值批量应用到选中记录。
 async function applyBatchEdit() {
   if (batchBusy.value) return
   if (!selected.value.length) {
@@ -808,9 +860,11 @@ async function applyBatchEdit() {
   } catch (e) { emit('notify', '批量修改失败：' + e.message, true) }
   finally { batchBusy.value = false }
 }
+// exportProfit 按当前筛选下载商品利润报表。
 function exportProfit() {
   runExport('profit', api.exportUrl('profit'), `利润表-${todayStr()}.csv`, '已导出利润表')
 }
+// exportColumns 返回当前勾选且可导出的明细列。
 function exportColumns() {
   runExport('columns', api.exportUrl('csv', ['product', 'buy_price', 'sell_price', 'sell_net', 'note']),
     `闲鱼明细-常用列-${todayStr()}.csv`, '已导出常用列')
@@ -848,6 +902,7 @@ function onTouchStart(r, e) {
     setTimeout(() => { suppressClick = false }, 600)
   }, 500)
 }
+// onTouchMove 在移动端检测横向滑动并切换记录展开状态。
 function onTouchMove(e) {
   const t = e?.touches?.[0]
   if (!t) return
@@ -858,6 +913,7 @@ function onTouchMove(e) {
     clearTimeout(touchTimer)
   }
 }
+// onTouchEnd 清理移动端手势计时器和临时状态。
 function onTouchEnd() {
   clearTimeout(touchTimer)
   pressingId.value = null
@@ -877,6 +933,7 @@ function toggleDetail(r) {
   expanded.value = expanded.value === r.id ? null : r.id
 }
 
+// onCardClick 在非文本选择或交互控件上切换记录详情。
 function onCardClick(r, e) {
   if (suppressClick) return
   // 点按钮、勾选框、联单 chip、截图等交互元素时让它们自己处理
@@ -1229,9 +1286,9 @@ function onCardClick(r, e) {
               <th class="th-right col-num col-profit" title="成交价 − 货品成本 − 卖运费 − 服务费（买单没有利润，显示 —）">利润</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody :key="'pg' + pageToken">
             <template v-for="(r, idx) in items" :key="r.id">
-              <tr :data-rid="r.id" :class="{ selected: selected.includes(r.id), expandable: true, 'row-alt': idx % 2 === 1, 'is-discarded': isDiscarded(r), 'row-flash': flashId === r.id, 'row-leaving': leaving.includes(r.id) }" @click="expanded = expanded === r.id ? null : r.id">
+              <tr :data-rid="r.id" :style="{ '--i': Math.min(idx, 6) }" :class="{ selected: selected.includes(r.id), expandable: true, 'row-alt': idx % 2 === 1, 'is-discarded': isDiscarded(r), 'row-flash': flashId === r.id, 'row-leaving': leaving.includes(r.id) }" @click="expanded = expanded === r.id ? null : r.id">
                 <td class="col-check" @click.stop><input type="checkbox" :checked="selected.includes(r.id)" @change="toggleOne(r.id)"
                   :aria-label="`选择 ${r.product || '未命名商品'}`" /></td>
                 <td class="cell-main">
@@ -1394,8 +1451,8 @@ function onCardClick(r, e) {
       </div>
 
       <!-- 手机卡片：金额平铺，无需左右滑动 -->
-      <div class="mobile-cards" :class="{ 'is-resorting': resorting }">
-        <div v-for="r in items" :key="'m' + r.id" class="rec-swipe"
+      <div class="mobile-cards" :key="'pg' + pageToken" :class="{ 'is-resorting': resorting }">
+        <div v-for="(r, i) in items" :key="'m' + r.id" class="rec-swipe" :style="{ '--i': Math.min(i, 6) }"
           @touchstart.capture.passive="onTouchStart(r, $event)" @touchmove.capture="onTouchMove"
           @touchend.capture.passive="onTouchEnd" @touchcancel.capture.passive="onTouchEnd">
           <div class="rec-card" :data-rid="r.id" :class="{ 'is-selected': selected.includes(r.id), 'is-pressing': pressingId === r.id, 'is-discarded': isDiscarded(r), 'row-flash': flashId === r.id, 'row-leaving': leaving.includes(r.id) }"

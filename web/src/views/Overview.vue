@@ -1,13 +1,16 @@
 <script setup>
-import { ref, computed, watch, nextTick, onMounted, onActivated, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onActivated, onUnmounted, defineAsyncComponent } from 'vue'
 import { api } from '../api'
 import { fmtMoney, fmtNum, shortTime } from '../utils'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import HelpTip from '../components/HelpTip.vue'
-import InsightsPanel from '../components/InsightsPanel.vue'
 import { allShopsMode } from '../shopScope'
-import ProductProfit from '../components/ProductProfit.vue'
-import AdvicePanel from '../components/AdvicePanel.vue'
+
+// 经营建议、洞察和商品排行都在首屏下方，而且各自会触发较重的统计请求。
+// 代码按需分包，并且在接近视口时才挂载，避免它们和概览主数据在启动时抢 CPU。
+const AdvicePanel = defineAsyncComponent(() => import('../components/AdvicePanel.vue'))
+const InsightsPanel = defineAsyncComponent(() => import('../components/InsightsPanel.vue'))
+const ProductProfit = defineAsyncComponent(() => import('../components/ProductProfit.vue'))
 
 const props = defineProps({ refreshKey: { type: Number, default: 0 } })
 const emit = defineEmits(['add', 'goto-records', 'goto-record', 'goto-product', 'goto-settings', 'goto-calc', 'goto-report', 'notify'])
@@ -64,6 +67,8 @@ const loading = ref(true)
 // 已经有数据时刷新不再回骨架屏：后台静默拉新，页面内容不闪
 const showSkeleton = computed(() => loading.value && !stats.value)
 const firstUse = computed(() => !!stats.value && Number(stats.value.total_count || 0) === 0)
+// 数据落地后给根节点打标记，让 hero 卡与 KPI 卡按顺序落位（骨架 → 内容不硬切）
+const statsReady = computed(() => !!stats.value)
 const error = ref('')
 
 // 图形入场：首次渲染就带着动画（滚到这儿的人能直接看到），
@@ -105,6 +110,7 @@ watch(() => !!stats.value, async (ok) => {
 
 let loadSeq = 0
 let lastLoaded = 0
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   // 同明细页：并发刷新只认最后一次，过期的响应不再写回。
   const seq = ++loadSeq
@@ -150,6 +156,7 @@ async function loadBackupStatus() {
 onMounted(loadBackupStatus)
 // 月度目标与趋势选择的周、月、季周期无关。
 let targetSeq = 0
+// loadTarget 读取本月利润目标，全店视图下跳过。
 async function loadTarget() {
   const seq = ++targetSeq
   if (allShops.value) return
@@ -201,6 +208,7 @@ const profitMarginLabel = computed(() =>
 const donut = computed(() => {
   const s = stats.value || {}
   const cp = costParts.value
+  // get 获取对应状态或数据。
   const get = (label) => cp.find(p => p.label === label)?.value || 0
   const profit = s.total_profit || 0
   // raw 用于图例展示（保留正负号），value 取绝对值参与环形占比：
@@ -304,12 +312,29 @@ const monthDelta = computed(() => {
 
 // 窄屏只显示最近 6 个月，并收窄 viewBox，避免 SVG 缩放把 10px 标签压到不可读
 const narrow = ref(false)
+// syncNarrow 按容器宽度在单列与双列布局之间切换。
 function syncNarrow() { narrow.value = window.innerWidth < 640 }
+const deferredPanels = ref(null)
+const showDeferredPanels = ref(false)
+let deferredObserver = null
 onMounted(() => {
   syncNarrow()
   window.addEventListener('resize', syncNarrow, { passive: true })
+  if (!deferredPanels.value || typeof IntersectionObserver === 'undefined') {
+    showDeferredPanels.value = true
+    return
+  }
+  deferredObserver = new IntersectionObserver((entries) => {
+    if (!entries.some(entry => entry.isIntersecting)) return
+    showDeferredPanels.value = true
+    deferredObserver?.disconnect()
+  }, { rootMargin: '480px 0px' })
+  deferredObserver.observe(deferredPanels.value)
 })
-onUnmounted(() => window.removeEventListener('resize', syncNarrow))
+onUnmounted(() => {
+  window.removeEventListener('resize', syncNarrow)
+  deferredObserver?.disconnect()
+})
 
 const hoverIdx = ref(-1)
 // 刻度要能表达 1.5k / 2.5k 这类值，直接 toFixed(0) 会把 2500 写成「3k」
@@ -379,7 +404,7 @@ const chart = computed(() => {
 </script>
 
 <template>
-  <div class="page ov-page">
+  <div class="page ov-page" :class="{ 'ov-ready': statsReady }">
     <div v-if="error" class="alert-err">{{ error }} <button class="btn btn-sm" @click="load">重试</button></div>
 
     <section v-if="firstUse" class="card ov-onboarding">
@@ -640,13 +665,17 @@ const chart = computed(() => {
       </section>
     </div>
 
-    <AdvicePanel :refreshKey="refreshKey"
-                 @goto-product="(p) => emit('goto-product', p)"
-                 @goto-records="(p) => emit('goto-records', p)" />
+    <div ref="deferredPanels" class="overview-deferred">
+      <template v-if="showDeferredPanels">
+        <AdvicePanel :refreshKey="refreshKey"
+                     @goto-product="(p) => emit('goto-product', p)"
+                     @goto-records="(p) => emit('goto-records', p)" />
 
-    <InsightsPanel :refreshKey="refreshKey" @goto-product="(p) => emit('goto-product', p)" />
+        <InsightsPanel :refreshKey="refreshKey" @goto-product="(p) => emit('goto-product', p)" />
 
-    <ProductProfit :refreshKey="refreshKey" @open-product="(p) => emit('goto-product', p)" />
+        <ProductProfit :refreshKey="refreshKey" @open-product="(p) => emit('goto-product', p)" />
+      </template>
+    </div>
 
     <!-- 最近记录 -->
     <section class="card panel">

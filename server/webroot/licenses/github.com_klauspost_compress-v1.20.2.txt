@@ -1,3 +1,4 @@
+===== LICENSE =====
 Copyright (c) 2012 The Go Authors. All rights reserved.
 Copyright (c) 2019 Klaus Post. All rights reserved.
 

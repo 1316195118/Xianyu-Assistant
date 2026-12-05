@@ -21,11 +21,13 @@ const COLORS = ['#f5b400', '#2f6bff', '#1a9c6b', '#e0492e', '#8b5cf6', '#ec4899'
 const label = computed(() => activeShop.value?.name || '我的闲鱼')
 const dotColor = computed(() => activeShop.value?.color || '#f5b400')
 
+// toggle 切换对应开关或选择状态。
 function toggle() {
   open.value = !open.value
   if (open.value) creating.value = false
 }
 
+// pick 选择指定条目。
 function pick(s) {
   if (s.id === activeId.value) { open.value = false; return }
   // 用店铺密码登录的账号被锁在这家店，切过去只会看到同一份数据
@@ -51,6 +53,7 @@ function pick(s) {
   }, 24)
 }
 
+// submitCreate 在切换器里新建店铺并立即切过去。
 async function submitCreate() {
   const name = newName.value.trim()
   if (!name || busy.value) return
@@ -78,6 +81,7 @@ function onDocClick(e) {
   if (!open.value) return
   if (rootEl.value && !rootEl.value.contains(e.target)) open.value = false
 }
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'Escape' && open.value) { open.value = false }
 }

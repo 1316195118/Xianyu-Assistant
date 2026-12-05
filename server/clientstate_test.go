@@ -61,7 +61,7 @@ func TestClientStateDraftRoundTrip(t *testing.T) {
 	// 再保存一次：同一 name 走覆盖，不产生第二行
 	w = doExtrasReq(h, "PUT", "/api/client-state", map[string]interface{}{
 		"scope": "draft", "name": "record",
-		"body":  map[string]interface{}{"form": map[string]interface{}{"product": "新值"}, "saved_at": 1700000001000},
+		"body": map[string]interface{}{"form": map[string]interface{}{"product": "新值"}, "saved_at": 1700000001000},
 	})
 	if w.Code != 200 {
 		t.Fatalf("覆盖保存应 200，实际 %d", w.Code)
@@ -76,6 +76,7 @@ func TestClientStateDraftRoundTrip(t *testing.T) {
 	}
 }
 
+// TestClientStateDeleteClearsDraft 验证客户端、状态、删除、清除、草稿相关回归场景。
 func TestClientStateDeleteClearsDraft(t *testing.T) {
 	h := newExtrasEnv(t)
 	doExtrasReq(h, "PUT", "/api/client-state", map[string]interface{}{
@@ -94,6 +95,7 @@ func TestClientStateDeleteClearsDraft(t *testing.T) {
 	}
 }
 
+// TestClientStateIsolatedPerShop 验证客户端、状态、隔离、每个、店铺相关回归场景。
 func TestClientStateIsolatedPerShop(t *testing.T) {
 	h := newExtrasEnv(t)
 	res, err := db.Exec(`INSERT INTO shops(name, color, created_at, updated_at) VALUES('二店','#888',?,?)`, nowStr(), nowStr())
@@ -120,6 +122,7 @@ func TestClientStateIsolatedPerShop(t *testing.T) {
 	}
 }
 
+// TestClientStateRejectsInvalidInput 验证客户端、状态、rejects、无效、输入相关回归场景。
 func TestClientStateRejectsInvalidInput(t *testing.T) {
 	h := newExtrasEnv(t)
 	cases := []struct {
@@ -142,6 +145,7 @@ func TestClientStateRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+// TestClientStateRejectsOversizeBody 验证客户端、状态、rejects、超大、请求体相关回归场景。
 func TestClientStateRejectsOversizeBody(t *testing.T) {
 	h := newExtrasEnv(t)
 	big := strings.Repeat("x", 100<<10)
@@ -163,7 +167,7 @@ func TestClientStateWritesStayQuiet(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		if w := doExtrasReq(h, "PUT", "/api/client-state", map[string]interface{}{
 			"scope": "draft", "name": "record",
-			"body":  map[string]interface{}{"form": map[string]interface{}{"note": i}},
+			"body": map[string]interface{}{"form": map[string]interface{}{"note": i}},
 		}); w.Code != 200 {
 			t.Fatalf("保存应 200，实际 %d", w.Code)
 		}

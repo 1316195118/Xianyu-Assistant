@@ -15,6 +15,7 @@ const png = Buffer.from(
 const pngBase64 = png.toString('base64')
 const checks = []
 
+// mark 标记对应状态或数据。
 function mark(name) {
   checks.push(name)
 }

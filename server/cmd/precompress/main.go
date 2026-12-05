@@ -23,21 +23,27 @@ var textExts = map[string]bool{
 	".xml":         true,
 }
 
+// main 为构建后的前端资源生成 Brotli 和 Gzip 预压缩副本。
 func main() {
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "usage: precompress <assets-dir>")
 		os.Exit(2)
 	}
-	root := os.Args[1]
+	root, err := os.OpenRoot(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "precompress:", err)
+		os.Exit(1)
+	}
+	defer root.Close()
 	count := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-		ext := strings.ToLower(filepath.Ext(path))
+		ext := strings.ToLower(filepath.Ext(name))
 		if !textExts[ext] {
 			return nil
 		}
@@ -45,14 +51,14 @@ func main() {
 		if err != nil || info.Size() < 1024 {
 			return err
 		}
-		data, err := os.ReadFile(path)
+		data, err := root.ReadFile(name)
 		if err != nil {
 			return err
 		}
-		if err := writeBrotli(path+".br", data); err != nil {
+		if err := writeBrotli(root, name+".br", data); err != nil {
 			return err
 		}
-		if err := writeGzip(path+".gz", data); err != nil {
+		if err := writeGzip(root, name+".gz", data); err != nil {
 			return err
 		}
 		count++
@@ -65,8 +71,9 @@ func main() {
 	fmt.Printf("预压缩完成：%d 个前端资源（.br + .gz）\n", count)
 }
 
-func writeBrotli(name string, data []byte) error {
-	f, err := os.Create(name)
+// writeBrotli 在输出根目录内写入指定文件的 Brotli 压缩副本。
+func writeBrotli(root *os.Root, name string, data []byte) error {
+	f, err := root.Create(name)
 	if err != nil {
 		return err
 	}
@@ -82,8 +89,9 @@ func writeBrotli(name string, data []byte) error {
 	return f.Close()
 }
 
-func writeGzip(name string, data []byte) error {
-	f, err := os.Create(name)
+// writeGzip 在输出根目录内写入指定文件的 Gzip 压缩副本。
+func writeGzip(root *os.Root, name string, data []byte) error {
+	f, err := root.Create(name)
 	if err != nil {
 		return err
 	}

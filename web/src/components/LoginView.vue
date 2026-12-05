@@ -20,12 +20,14 @@ const shopPw = ref('')
 const globalEnabled = ref(true)
 const globalPassed = ref(false)
 
+// fail 显示登录失败提示并恢复可操作状态。
 function fail(msg) {
   err.value = msg
   shake.value = false
   nextTick(() => { shake.value = true })
 }
 
+// loadShops 读取店铺列表与全局密码开关。
 async function loadShops() {
   try {
     const d = await api.authStatus()
@@ -54,6 +56,7 @@ onMounted(async () => {
   }
 })
 
+// submitGlobal 校验全局密码，通过后进入店铺选择。
 async function submitGlobal() {
   if (!password.value) { err.value = '请输入访问密码'; return }
   loading.value = true; err.value = ''
@@ -71,6 +74,7 @@ async function submitGlobal() {
   }
 }
 
+// pickShop 选择店铺；已过全局密码或无需店密码时直接进入。
 function pickShop(s) {
   err.value = ''
   picked.value = s
@@ -81,6 +85,7 @@ function pickShop(s) {
   }
 }
 
+// enter 进入指定店铺或页面。
 async function enter(s, pw) {
   loading.value = true; err.value = ''
   try {

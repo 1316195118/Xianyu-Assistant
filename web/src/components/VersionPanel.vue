@@ -27,7 +27,9 @@ const bodyEl = ref(null)
 const closeBtn = ref(null)
 let lastFocus = null
 
+// close 关闭当前浮层或对话框。
 function close() { emit('close') }
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   // 确认框层级高于版本窗口；Esc 应先交给确认框取消，而不是把下层窗口关掉。
   if (e.key === 'Escape') {
@@ -55,6 +57,7 @@ onUnmounted(() => {
 // 移动端底部 sheet：与录单抽屉 / 确认框 / 回收站同一套下拉关闭手感
 let dragY = null
 let dragTop = 0
+// onHeadDown 记录移动端版本面板的关闭手势起点。
 function onHeadDown(e) {
   if (window.innerWidth > 600) return
   const el = panelEl.value
@@ -65,6 +68,7 @@ function onHeadDown(e) {
   dragY = y
   dragTop = 0
 }
+// onHeadMove 根据下拉距离移动版本面板，并限制最大位移。
 function onHeadMove(e) {
   if (dragY == null) return
   const d = e.touches[0].clientY - dragY
@@ -73,6 +77,7 @@ function onHeadMove(e) {
   dragTop = Math.min(160, d * 0.55)
   if (panelEl.value) panelEl.value.style.transform = `translateY(${dragTop}px)`
 }
+// onHeadEnd 根据下拉距离关闭版本面板，否则回弹到原位。
 function onHeadEnd() {
   if (dragY == null) return
   const shouldClose = dragTop > 64
@@ -100,10 +105,12 @@ function noteLines(note) {
     return { t: 'p', x: s }
   })
 }
+// firstLine 提取更新说明中的第一条非空文本。
 const firstLine = (s) => {
   const l = String(s || '').split('\n').map(x => x.trim()).find(x => x && !x.startsWith('##') && !x.startsWith('<!--'))
   return (l || '常规构建').replace(/^[-#]+\s*/, '').slice(0, 60)
 }
+// toggle 切换对应开关或选择状态。
 const toggle = (v) => { expanded.value = expanded.value === v ? '' : v }
 
 // ---------- 在线更新 ----------
@@ -190,6 +197,7 @@ function stopCheckProgress() {
   }
 }
 
+// startCheckProgress 用一个缓慢逼近 32% 的假进度撑住检查过程。
 function startCheckProgress() {
   stopCheckProgress()
   const seq = ++checkSeq
@@ -205,6 +213,7 @@ function startCheckProgress() {
   }, 480)
 }
 
+// finishCheckProgress 补齐进度并延时收起提示。
 function finishCheckProgress(ok, message) {
   stopCheckProgress()
   liveProgress.value = {
@@ -217,6 +226,7 @@ function finishCheckProgress(ok, message) {
   }, 4200)
 }
 
+// checkUpdate 查询最新版本并更新面板状态与提示。
 async function checkUpdate() {
   if (!canManageUpdate.value) {
     return
@@ -253,6 +263,7 @@ function changeDailyCheck() {
   if (dailyCheck.value && !dailyUpdateCheckedToday()) checkUpdate()
 }
 
+// saveCfg 保存代理配置并立即重新检查更新。
 async function saveCfg() {
   if (cfgBusy.value) return
   cfgBusy.value = true; cfgMsg.value = ''

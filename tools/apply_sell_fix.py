@@ -6,6 +6,7 @@ SHOP = '3'
 DRY = '--apply' not in sys.argv
 TOOLS = Path(__file__).resolve().parent
 
+# call 以当前店铺身份请求接口，失败时返回带错误码的字典。
 def call(method, path, body=None):
     data = json.dumps(body, ensure_ascii=False).encode('utf-8') if body is not None else None
     req = urllib.request.Request(API + path, data=data, method=method,

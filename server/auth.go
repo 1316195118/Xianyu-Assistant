@@ -17,6 +17,7 @@ import (
 
 const authCookie = "xy_session"
 
+// authEnabled 判断是否已配置全局管理密码。
 func authEnabled() bool {
 	return getSetting("auth_hash") != ""
 }
@@ -113,6 +114,7 @@ func authVersion() string {
 	return "0"
 }
 
+// bumpAuthVersion 递增会话版本，使已签发的 Cookie 在密码变更后立即失效。
 func bumpAuthVersion() {
 	n, _ := strconv.Atoi(authVersion())
 	_ = setSetting("auth_ver", strconv.Itoa(n+1))
@@ -278,6 +280,7 @@ func shopHasPassword(id int64) bool {
 	return h != ""
 }
 
+// verifyToken 校验会话令牌的签名、有效期和角色格式。
 func verifyToken(tok string) bool {
 	ok, _ := verifyTokenRole(tok)
 	return ok
@@ -295,6 +298,7 @@ func sessionRole(r *http.Request) string {
 	return ""
 }
 
+// isAuthed 判断当前请求是否通过登录鉴权。
 func isAuthed(r *http.Request) bool {
 	if !authEnabled() {
 		return true
@@ -314,6 +318,7 @@ type statusCapture struct {
 	wrote  bool
 }
 
+// WriteHeader 记录第一次写出的状态码，并将响应头原样交给底层 ResponseWriter。
 func (s *statusCapture) WriteHeader(code int) {
 	if !s.wrote {
 		s.status = code
@@ -322,6 +327,7 @@ func (s *statusCapture) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+// Write 在未显式调用 WriteHeader 时按 200 记录状态，再透传响应体。
 func (s *statusCapture) Write(b []byte) (int, error) {
 	if !s.wrote {
 		s.status = 200
@@ -330,6 +336,7 @@ func (s *statusCapture) Write(b []byte) (int, error) {
 	return s.ResponseWriter.Write(b)
 }
 
+// Flush 在底层支持流式写入时透传刷新操作，避免中间件破坏 SSE。
 func (s *statusCapture) Flush() {
 	if f, ok := s.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -426,9 +433,10 @@ func authWrap(fn http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// isGlobalOnlyPath 判断路径是否仅允许全局管理员访问，例如系统设置、更新和整库备份。
 func isGlobalOnlyPath(path string) bool {
 	switch {
-	case path == "/api/settings", path == "/api/settings/test":
+	case path == "/api/settings", path == "/api/settings/verify":
 		return true
 	case strings.HasPrefix(path, "/api/update/"):
 		return true
@@ -438,6 +446,7 @@ func isGlobalOnlyPath(path string) bool {
 	return false
 }
 
+// isWriteMethod 判断请求方法是否会修改服务器状态。
 func isWriteMethod(m string) bool {
 	switch m {
 	case "POST", "PUT", "DELETE", "PATCH":
@@ -446,6 +455,7 @@ func isWriteMethod(m string) bool {
 	return false
 }
 
+// readonlyExempt 判断只读会话仍可执行的写方法例外（登录、登出和健康检查）。
 func readonlyExempt(p string) bool {
 	return strings.HasPrefix(p, "/api/auth/") || p == "/api/health"
 }
@@ -530,6 +540,7 @@ func handleShopLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "shop_id": in.ShopID, "name": name})
 }
 
+// handleAuthLogin 校验全局管理或只读密码，签发七日会话并透明升级旧密码哈希。
 func handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "method not allowed")
@@ -582,6 +593,7 @@ func handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	writeError(w, 401, "密码错误")
 }
 
+// requestIsHTTPS 判断原始请求或可信反向代理转发头是否表明连接使用 HTTPS。
 func requestIsHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
@@ -596,19 +608,21 @@ func requestIsHTTPS(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(proto), "https")
 }
 
+// setSessionCookie 写入 HttpOnly、SameSite=Lax 的会话 Cookie，并仅在 HTTPS 下设置 Secure。
 func setSessionCookie(w http.ResponseWriter, r *http.Request, tok string) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly/SameSite 固定开启，Secure 按可信 HTTPS 请求动态设置。
 		Name: authCookie, Value: tok, Path: "/", MaxAge: 7 * 24 * 3600,
 		HttpOnly: true, Secure: requestIsHTTPS(r), SameSite: http.SameSiteLaxMode,
 	})
 }
 
+// handleAuthLogout 删除浏览器中的会话 Cookie，使当前令牌不再随请求发送。
 func handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- 登出 Cookie 同样启用 HttpOnly/SameSite 并跟随 HTTPS 设置。
 		Name: authCookie, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: requestIsHTTPS(r), SameSite: http.SameSiteLaxMode,
 	})

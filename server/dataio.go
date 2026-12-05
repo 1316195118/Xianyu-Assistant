@@ -99,6 +99,7 @@ func collectExport(shopID int64) (exportBundle, error) {
 	return b, nil
 }
 
+// handleExport 按选定列和格式导出当前筛选范围内的记录。
 func handleExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		writeError(w, 405, "method not allowed")
@@ -207,6 +208,7 @@ func writeItemsCSV(w http.ResponseWriter, items []Item, shop, stamp string) {
 	csvResponse(w, &buf, "xianyu-"+stamp+".csv", "闲鱼明细-"+shop+"-"+stamp+".csv")
 }
 
+// f2 把数值转换为保留两位小数的金额字符串。
 func f2(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
 
 // handleImport 支持两种模式：merge(追加) / replace(清空后导入)

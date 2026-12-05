@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// TestSafeRequestHostRejectsInjection 验证安全、请求、host、rejects、注入相关回归场景。
 func TestSafeRequestHostRejectsInjection(t *testing.T) {
 	valid := []string{
 		"10.10.10.251:18083",
@@ -36,6 +37,7 @@ func TestSafeRequestHostRejectsInjection(t *testing.T) {
 	}
 }
 
+// TestRequestOriginFallsBackOnHostInjection 验证请求、来源、falls、返回、处理、host、注入相关回归场景。
 func TestRequestOriginFallsBackOnHostInjection(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Host = "evil.com/path"
@@ -49,6 +51,7 @@ func TestRequestOriginFallsBackOnHostInjection(t *testing.T) {
 	}
 }
 
+// TestVerifyPasswordRejectsHugeScryptN 验证验证、密码、rejects、超大的、scrypt、数量相关回归场景。
 func TestVerifyPasswordRejectsHugeScryptN(t *testing.T) {
 	// N=1<<20（约 1GB）：即使密码正确也必须拒绝，避免内存型 DoS。
 	huge := "scrypt$1048576$8$1$salt$00"
@@ -62,6 +65,7 @@ func TestVerifyPasswordRejectsHugeScryptN(t *testing.T) {
 	}
 }
 
+// TestInterruptibleSleepReturnsOnShutdown 验证可中断的、休眠、返回、处理、关闭相关回归场景。
 func TestInterruptibleSleepReturnsOnShutdown(t *testing.T) {
 	// 直接关闭全局 shutdownCh 模拟退出；测试进程结束前不恢复（该信号一次性）。
 	select {

@@ -41,6 +41,7 @@ func newExtrasEnv(t *testing.T) http.Handler {
 	return mux
 }
 
+// doExtrasReq 构造带可选请求体与 Cookie 的测试请求。
 func doExtrasReq(h http.Handler, method, path string, body interface{}, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	var req *http.Request
 	if body != nil {
@@ -116,6 +117,7 @@ func TestUndoOpsList(t *testing.T) {
 	}
 }
 
+// TestUndoOpsDeleteRemovesRow 验证undo、ops、删除、删除、行相关回归场景。
 func TestUndoOpsDeleteRemovesRow(t *testing.T) {
 	h := newExtrasEnv(t)
 	tok, _ := saveUndo("delete_one", undoSnapshot{Op: "delete_one"}, defaultShopID)
@@ -245,6 +247,7 @@ func TestExportColumnsCSV(t *testing.T) {
 	}
 }
 
+// TestExportProfitCSV 验证导出、利润、CSV相关回归场景。
 func TestExportProfitCSV(t *testing.T) {
 	h := newExtrasEnv(t)
 	insertExtrasItem(t, &Item{Product: "利润商品", BuyPrice: 30, SellPrice: 100, SellNet: 95, Quantity: 1})
@@ -551,6 +554,7 @@ func TestRecordAttachment(t *testing.T) {
 	}
 }
 
+// itoa 把 int64 转成十进制字符串，省去用例里反复写 strconv。
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
 
 // ---------- 契约 11：导入校验 ----------
@@ -578,6 +582,7 @@ func TestValidateImportItems(t *testing.T) {
 	}
 }
 
+// TestImportRejectsInvalidViaAPI 验证导入、rejects、无效、通过、接口相关回归场景。
 func TestImportRejectsInvalidViaAPI(t *testing.T) {
 	h := newExtrasEnv(t)
 	body := map[string]interface{}{

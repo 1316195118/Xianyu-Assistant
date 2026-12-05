@@ -18,6 +18,7 @@ export function currentShopId() {
   return cached
 }
 
+// setShopId 更新当前店铺 id 并写入本地存储。
 export function setShopId(id) {
   const n = Number(id) || 0
   cached = n > 0 ? n : 0
@@ -32,14 +33,17 @@ export function setShopId(id) {
 // 每次新开页面都要重新选一次进哪家店，但同一会话内刷新不必重复问。
 const SESSION_KEY = 'xy-shop-picked'
 
+// markShopPicked 记下本会话已经选过店铺。
 export function markShopPicked() {
   try { sessionStorage.setItem(SESSION_KEY, '1') } catch (e) { /* 隐私模式忽略 */ }
 }
 
+// shopPickedThisSession 判断本会话是否已经选过店铺。
 export function shopPickedThisSession() {
   try { return sessionStorage.getItem(SESSION_KEY) === '1' } catch (e) { return false }
 }
 
+// clearShopPicked 清除本会话的店铺选择标记。
 export function clearShopPicked() {
   try { sessionStorage.removeItem(SESSION_KEY) } catch (e) { /* ignore */ }
 }

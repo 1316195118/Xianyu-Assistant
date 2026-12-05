@@ -75,7 +75,7 @@ const (
 	// 服务器只用它检查短期会话；闲鱼 cookie2 真失效后仍需要真实浏览器重新登录。
 	gfKeySSOTaobao = "goofish_sso_taobao"
 	// gfKeyUmidToken：阿里设备指纹（扫码登录用，浏览器 localStorage 里收集）
-	gfKeyUmidToken = "goofish_umid_token"
+	gfKeyUmidToken = "goofish_umid_token" // #nosec G101 -- 这是 settings 表的键名，不是凭证值。
 	// gfKeyBridgeSeen：本机浏览器保活桥最后一次在线时间。
 	// 浏览器能用真实登录环境更新 cookie2，是服务器自愈失败后的主要恢复路径。
 	gfKeyBridgeSeen = "goofish_bridge_last_seen"
@@ -147,8 +147,10 @@ func gfKey(base string, shop int64) string {
 	return base + "@" + strconv.FormatInt(shop, 10)
 }
 
+// gfGet 读取当前店铺隔离的闲鱼配置值。
 func gfGet(base string, shop int64) string { return getSetting(gfKey(base, shop)) }
 
+// gfSet 写入当前店铺隔离的闲鱼配置值。
 func gfSet(base string, shop int64, v string) error { return setSetting(gfKey(base, shop), v) }
 
 // gfCanRecoverSession 判断当前配置是否具备后台自愈条件。
@@ -176,6 +178,7 @@ func gfMigrateGlobal() {
 	}
 }
 
+// gfSavedClient 使用已保存 Cookie 创建闲鱼客户端；没有凭证时返回 nil。
 func gfSavedClient(shop int64) *gfClient {
 	raw := gfGet(gfKeyCookie, shop)
 	if strings.TrimSpace(raw) == "" {
@@ -184,6 +187,7 @@ func gfSavedClient(shop int64) *gfClient {
 	return newGFClient(raw)
 }
 
+// gfMaskCookie 只返回凭证数量和遮罩后的账号片段，不暴露 Cookie 内容。
 func gfMaskCookie(raw string) string {
 	c := newGFClient(raw)
 	n := len(c.cookies)
@@ -256,11 +260,13 @@ func gfBridgeOnline(last string) bool {
 	return diff >= -time.Minute && diff <= 3*time.Minute
 }
 
+// gfBridgeHash 对浏览器桥接令牌做 SHA-256 后持久化，避免保存明文配对码。
 func gfBridgeHash(token string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
 	return fmt.Sprintf("%x", sum[:])
 }
 
+// gfBridgeTokenValid 校验闲鱼浏览器桥接令牌是否有效。
 func gfBridgeTokenValid(r *http.Request, shop int64) bool {
 	token := strings.TrimSpace(r.Header.Get("X-Bridge-Token"))
 	stored := strings.TrimSpace(gfGet(gfKeyBridgeTokenHash, shop))
@@ -423,6 +429,7 @@ func handleGoofishBridgeHeartbeat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "bridge_last_seen": now})
 }
 
+// handleGoofishLogin 验证粘贴的闲鱼 Cookie，并将刷新后的凭证保存到当前店铺。
 func handleGoofishLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -474,6 +481,7 @@ func handleGoofishLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "nick": acc.Nick, "uid": acc.UID, "shop_id": shop})
 }
 
+// handleGoofishLogout 清除当前店铺的闲鱼凭证、同步错误和浏览器桥状态。
 func handleGoofishLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -500,6 +508,7 @@ var (
 	gfSyncBusy = map[int64]time.Time{}
 )
 
+// gfTryLockSync 获取店铺级同步锁，阻止并发同步触发平台风控。
 func gfTryLockSync(shop int64) bool {
 	gfSyncMu.Lock()
 	defer gfSyncMu.Unlock()
@@ -510,12 +519,14 @@ func gfTryLockSync(shop int64) bool {
 	return true
 }
 
+// gfUnlockSync 释放指定店铺的同步锁。
 func gfUnlockSync(shop int64) {
 	gfSyncMu.Lock()
 	delete(gfSyncBusy, shop)
 	gfSyncMu.Unlock()
 }
 
+// gfIsSyncing 判断指定店铺是否正处于三分钟同步有效期内。
 func gfIsSyncing(shop int64) bool {
 	gfSyncMu.Lock()
 	defer gfSyncMu.Unlock()
@@ -530,12 +541,14 @@ type gfPlanCache struct {
 
 var gfPlans = &gfPlanCache{items: map[int64]*gfPlan{}}
 
+// put 缓存指定店铺最近一次手动同步计划。
 func (c *gfPlanCache) put(shop int64, p *gfPlan) {
 	c.mu.Lock()
 	c.items[shop] = p
 	c.mu.Unlock()
 }
 
+// get 返回指定店铺最近一次手动同步计划。
 func (c *gfPlanCache) get(shop int64) *gfPlan {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -614,6 +627,7 @@ var errGFSyncBusy = fmt.Errorf("正在同步中，请等这一次跑完再点")
 
 const gfManualPlanLifetime = 2 * time.Hour
 
+// gfPlanBatchResult 提取历史账单分批进度，供前端继续下一批。
 func gfPlanBatchResult(plan *gfPlan) map[string]interface{} {
 	return map[string]interface{}{
 		"backfill_target":      plan.BackfillTarget,
@@ -855,6 +869,8 @@ func gfRefreshExisting(shop int64, rows []gfPlanRow, only map[string]bool, overw
 	}
 	return
 }
+
+// absf 返回浮点数的绝对值。
 func absf(f float64) float64 {
 	if f < 0 {
 		return -f
@@ -918,11 +934,13 @@ const (
 	gfAutoTickPeriod = 10 * time.Minute
 )
 
+// gfKeepAliveEnabled 判断闲鱼后台保活是否开启。
 func gfKeepAliveEnabled() bool {
 	v := getSetting(gfKeepAliveKey)
 	return v == "" || v == "1" // 默认开启
 }
 
+// handleGoofishKeepAlive 读取或切换闲鱼后台保活开关。
 func handleGoofishKeepAlive(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -962,6 +980,7 @@ func handleGoofishPing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "nick": nick})
 }
 
+// gfSessionExpired 判断错误是否表明闲鱼登录态已经失效。
 func gfSessionExpired(err error) bool {
 	if err == nil {
 		return false
@@ -1096,6 +1115,7 @@ func gfAutoWindow(shop int64) int {
 	return n
 }
 
+// handleGoofishAuto 读取或保存当前店铺的自动同步频率与回溯配置。
 func handleGoofishAuto(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		writeError(w, 405, "方法不允许")
@@ -1185,6 +1205,7 @@ func goofishSessionMaintainLoop() {
 	}
 }
 
+// gfMaintainAllSessions 遍历未归档店铺，分别尝试刷新闲鱼登录态。
 func gfMaintainAllSessions() {
 	if !gfKeepAliveEnabled() {
 		return
@@ -1215,6 +1236,7 @@ func gfMaintainAllSessions() {
 	}
 }
 
+// gfMaintainSessionOne 在后台维护单个店铺的闲鱼会话并更新检查状态。
 func gfMaintainSessionOne(shop int64) {
 	if strings.TrimSpace(gfGet(gfKeyCookie, shop)) == "" ||
 		strings.TrimSpace(gfGet(gfKeySSOTaobao, shop)) == "" ||
@@ -1246,6 +1268,7 @@ func gfMaintainSessionOne(shop int64) {
 	}
 }
 
+// gfAutoSyncOne 对单个店铺执行自动同步，并记录成功、重试或失效状态。
 func gfAutoSyncOne(shop int64) {
 	days := gfAutoDays(shop)
 	if days <= 0 {

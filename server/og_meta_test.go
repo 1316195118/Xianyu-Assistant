@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 )
 
+// TestServeIndexHTMLUsesRequestOriginForSocialImage 验证提供、索引、HTML、使用、请求、来源、用于、社交、图片相关回归场景。
 func TestServeIndexHTMLUsesRequestOriginForSocialImage(t *testing.T) {
 	// X-Forwarded-Proto 只在可信代理下采信（防止伪造协议污染规范链接）。
 	t.Setenv("TRUSTED_PROXY_CIDRS", "192.0.2.1/32")
@@ -35,6 +36,7 @@ func TestServeIndexHTMLUsesRequestOriginForSocialImage(t *testing.T) {
 	}
 }
 
+// TestPublicPageMetadataAndStatus 验证公开、页面、元数据、与、状态相关回归场景。
 func TestPublicPageMetadataAndStatus(t *testing.T) {
 	sub := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte(`<!doctype html><html><head>
@@ -82,6 +84,7 @@ func TestPublicPageMetadataAndStatus(t *testing.T) {
 	})
 }
 
+// TestRobotsAndSitemapUseRequestOrigin 验证robots、与、站点地图、使用、请求、来源相关回归场景。
 func TestRobotsAndSitemapUseRequestOrigin(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://example.test/robots.txt", nil)
 	rec := httptest.NewRecorder()
@@ -104,6 +107,7 @@ func TestRobotsAndSitemapUseRequestOrigin(t *testing.T) {
 	}
 }
 
+// TestSiteOriginOverrideBehindReverseProxy 验证站点、来源、覆盖、后方的、reverse、代理相关回归场景。
 func TestSiteOriginOverrideBehindReverseProxy(t *testing.T) {
 	t.Setenv("SITE_ORIGIN", "https://xy.example.com/")
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/sitemap.xml", nil)

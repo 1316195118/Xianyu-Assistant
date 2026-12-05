@@ -29,6 +29,7 @@ function groupCount(s) {
   return s.groups.reduce((n, g) => n + (g.items || 0), 0)
 }
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   loading.value = true
   err.value = ''
@@ -49,6 +50,7 @@ async function load() {
 }
 onMounted(load)
 
+// submit 提交当前表单并处理返回结果。
 async function submit() {
   if (busy.value || !pickedCount.value) return
   busy.value = true

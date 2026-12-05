@@ -10,6 +10,7 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const errors = []
 const results = []
 
+// auditViewport 在指定视口逐个访问路由，记录溢出与报错。
 async function auditViewport(width, height, routes) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -64,6 +65,7 @@ async function auditViewport(width, height, routes) {
         naturalWidth: img.naturalWidth,
         naturalHeight: img.naturalHeight
       }))
+      // cardMetrics 采集卡片宽高、留白与字号，用于跨端对比。
       const cardMetrics = (selector) => {
         const el = document.querySelector(selector)
         if (!el) return null

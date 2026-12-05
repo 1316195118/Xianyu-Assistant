@@ -100,11 +100,13 @@ class FileLock:
     足够多次重试」保证每个等待者最终都能拿到锁，而不是撞号或超时丢号。
     """
 
+    # __init__ 初始化对应状态或数据。
     def __init__(self, root, stale_seconds=30, retries=1500):
         self.path = _path(root, LOCK)
         self.stale = stale_seconds
         self.retries = retries
 
+    # __enter__ 进入对应状态或数据。
     def __enter__(self):
         for attempt in range(self.retries):
             try:
@@ -123,6 +125,7 @@ class FileLock:
                 time.sleep(0.002 + random.random() * (0.004 if attempt < 20 else 0.015))
         raise RuntimeError('获取版本锁超时（可能存在并发编译或残留锁文件）')
 
+    # 退出上下文时删除临时文件，异常继续向上抛出。
     def __exit__(self, *exc):
         try:
             os.remove(self.path)
@@ -167,6 +170,7 @@ def validate_note(note):
             'version/NEXT.md 只允许「优化 / 修复 / 新增」三段，发现：' + '、'.join(bad))
 
 
+# read_note 读版本说明并去掉注释行，为空时用默认文案。
 def read_note(root=None):
     p = _path(root, NEXT)
     try:
@@ -178,6 +182,7 @@ def read_note(root=None):
     return txt or DEFAULT_NOTE
 
 
+# generate_go 生成内嵌版本号、构建信息与历史记录的 Go 源文件。
 def generate_go(version, count, ts, note, history, build='', out=None):
     payload = json.dumps(history, ensure_ascii=False, separators=(',', ':'))
     lines = [
@@ -223,6 +228,7 @@ def append_changelog(root, entry):
     atomic_write(p, content)
 
 
+# bump 触发对应状态或数据。
 def bump(root=None, build='', note_override=None, write_go=True, quiet=False):
     """递增一次版本，归档更新说明，生成 Go 源码。返回新 state。"""
     root = root or VERSION_DIR
@@ -397,6 +403,7 @@ def selftest():
     return 0
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     ap = argparse.ArgumentParser(description='版本号与更新说明管理')
     ap.add_argument('cmd', nargs='?', default='current',

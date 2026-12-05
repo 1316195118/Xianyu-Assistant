@@ -22,6 +22,7 @@ const newTitle = ref('')
 
 onMounted(load)
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   loading.value = true
   try {
@@ -45,6 +46,7 @@ const count = computed(() => props.itemIds.length)
 const allIn = (g) => props.itemIds.length > 0 && props.itemIds.every(id => (props.membership[id] || []).includes(g.title))
 const someIn = (g) => props.itemIds.some(id => (props.membership[id] || []).includes(g.title))
 
+// addTo 把选中记录加进已有联单，已完结的联单会被拒绝。
 async function addTo(g) {
   if (!count.value || busy.value) return
   if (g.settled_at) {
@@ -74,6 +76,7 @@ async function addTo(g) {
   }
 }
 
+// createAndAdd 新建联单并把选中记录一起加进去。
 async function createAndAdd() {
   const t = newTitle.value.trim()
   if (!t) { emit('notify', '请先填写联单标题', true); return }

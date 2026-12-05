@@ -10,6 +10,7 @@ const emit = defineEmits(['goto-product'])
 
 const data = ref(null)
 const failed = ref(false)
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   try {
     data.value = await api.statsExtras()

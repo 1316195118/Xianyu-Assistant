@@ -16,6 +16,7 @@ import (
 
 var productNormRe = regexp.MustCompile(`[\s，,。、:：\-_/()（）]+`)
 
+// round2 将金额四舍五入到分。
 func round2(f float64) float64 { return math.Round(f*100) / 100 }
 
 // inferFeeFromNet 在服务费字段缺失时，用成交价与到手价的差额反推服务费。
@@ -60,6 +61,7 @@ type holdingDeduction struct {
 	SellTime string
 }
 
+// holdingAgeBand 按买入日期返回 30、60、90 天以上的在库分档编号。
 func holdingAgeBand(buyTime string) int {
 	if len(buyTime) < 10 {
 		return 0
@@ -201,6 +203,7 @@ type Item struct {
 	ProductNorm string `json:"product_norm"`
 }
 
+// derive 根据买卖字段派生记录类型、状态和利润。
 func (it *Item) derive() {
 	it.HasBuy = it.BuyPrice > 0 || it.BuyOrderNo != "" || it.BuyCounterparty != ""
 	it.HasSell = it.SellNet > 0 || it.SellPrice > 0 || it.SellOrderNo != "" || it.SellCounterparty != ""
@@ -291,11 +294,13 @@ func (it *Item) derive() {
 	}
 }
 
+// writeJSON 以 UTF-8 JSON 格式写出成功响应。
 func writeJSON(w http.ResponseWriter, v interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(v)
 }
 
+// writeError 以统一 JSON 格式写出错误响应。
 func writeError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
@@ -311,6 +316,7 @@ func writeServerError(w http.ResponseWriter, action string, err error) {
 	writeError(w, 500, action+"失败，请稍后重试或联系管理员")
 }
 
+// registerAPI 注册全部 HTTP API 路由。
 func registerAPI(mux *http.ServeMux) {
 	// 鉴权相关接口本身不设防（否则无法登录）
 	mux.HandleFunc("/api/auth/status", handleAuthStatus)
@@ -355,7 +361,7 @@ func registerAPI(mux *http.ServeMux) {
 	// 联单金额总览的分享链接管理（公开页 /s/<token> 在 main.go 注册）
 	mux.HandleFunc("/api/share/groups", authWrap(handleShareGroups))
 	mux.HandleFunc("/api/settings", authWrap(handleSettings))
-	mux.HandleFunc("/api/settings/test", authWrap(handleSettingsTest))
+	mux.HandleFunc("/api/settings/verify", authWrap(handleSettingsVerify))
 	mux.HandleFunc("/api/tags", authWrap(handleTags))
 	mux.HandleFunc("/api/tags/", authWrap(handleTagByID))
 	mux.HandleFunc("/api/backups", authWrap(handleBackups))
@@ -676,6 +682,7 @@ func handleTrend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"months": out})
 }
 
+// handleRecords 分发明细列表查询与新增记录请求。
 func handleRecords(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case "GET":
@@ -765,6 +772,7 @@ const autoSettledSQL = "(COALESCE(settled_at,'')='' AND COALESCE(discarded_at,''
 	" AND (COALESCE(unit_cost,0)>0 OR COALESCE(cost_free,0)=1 OR buy_price>0)" +
 	" AND COALESCE(source,'') NOT IN ('寄卖','代采'))"
 
+// buildWhere 根据搜索、日期、分类和金额参数拼接参数化筛选条件。
 func buildWhere(r *http.Request) (string, []interface{}) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	from := strings.TrimSpace(r.URL.Query().Get("from"))
@@ -959,6 +967,7 @@ func orderClause(r *http.Request) string {
 	return expr + " " + dir + ", id DESC"
 }
 
+// listRecords 分页读取明细，并只为当前页涉及的无成本卖单补算联单分摊。
 func listRecords(w http.ResponseWriter, r *http.Request) {
 	where, args := buildWhere(r) // shop-scope: buildWhere 内部已带 shop_id 条件
 
@@ -981,45 +990,61 @@ func listRecords(w http.ResponseWriter, r *http.Request) {
 	sqlStr := "SELECT " + itemCols + " FROM items WHERE " + where +
 		" ORDER BY " + orderClause(r) + " LIMIT ? OFFSET ?"
 	args2 := append(append([]interface{}{}, args...), pageSize, offset)
-	// 联单分摊成本：列表里把「自己没填成本、但联单有买进单」的卖单按分摊值显示，
-	// 否则编辑弹窗与行内成本会显示 0，和首页/排行的口径对不上。
-	// 必须在打开 items 查询前取完，避免多用户刷新明细时嵌套占用连接。
-	alloc := loadGroupAlloc(shopID(r))
 	rows, err := db.Query(sqlStr, args2...)
 	if err != nil {
 		writeError(w, 500, "查询失败")
 		return
 	}
-	defer rows.Close()
 
 	items := []Item{}
+	needAlloc := []int64{}
 	for rows.Next() {
 		it, err := scanItem(rows)
 		if err != nil {
+			rows.Close()
 			writeError(w, 500, "读取失败")
 			return
 		}
-		if it.UnitCost <= 0 {
-			if v, ok := alloc[it.ID]; ok && v > 0 {
-				it.AllocCost = v
-				// 派生成本与利润一并按分摊值重算，保证行内数字与汇总一致
-				if it.Kind == "sale" {
-					qty := it.Quantity
-					if qty < 1 {
-						qty = 1
-					}
-					goods := round2(v * float64(qty))
-					feeAll := sellFeeTotal(it)
-					rev := it.SellPrice
-					if rev == 0 {
-						rev = it.SellNet + feeAll
-					}
-					it.Cost = round2(goods + it.SellShipping + feeAll)
-					it.Profit = round2(rev - goods - it.SellShipping - feeAll)
-				}
-			}
+		if it.Kind == "sale" && it.UnitCost <= 0 {
+			needAlloc = append(needAlloc, it.ID)
 		}
 		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, 500, "读取失败")
+		return
+	}
+	rows.Close()
+
+	// 只算当前页卖单所在联单的分摊。此前这里会先把本店全部联单成员和全部商品
+	// 读进内存，再给每页 6~20 条记录挑出需要的值；万条账本下查询主要耗在这里。
+	if len(needAlloc) > 0 {
+		alloc := loadGroupAllocForItems(shopID(r), needAlloc)
+		for i := range items {
+			it := &items[i]
+			if it.UnitCost > 0 || it.Kind != "sale" {
+				continue
+			}
+			v, ok := alloc[it.ID]
+			if !ok || v <= 0 {
+				continue
+			}
+			it.AllocCost = v
+			// 派生成本与利润一并按分摊值重算，保证行内数字与汇总一致
+			qty := it.Quantity
+			if qty < 1 {
+				qty = 1
+			}
+			goods := round2(v * float64(qty))
+			feeAll := sellFeeTotal(*it)
+			rev := it.SellPrice
+			if rev == 0 {
+				rev = it.SellNet + feeAll
+			}
+			it.Cost = round2(goods + it.SellShipping + feeAll)
+			it.Profit = round2(rev - goods - it.SellShipping - feeAll)
+		}
 	}
 	writeJSON(w, map[string]interface{}{
 		"items": items, "total": total, "page": page, "page_size": pageSize,
@@ -1164,6 +1189,7 @@ func purchaseCondWith(p string) string {
 		"AND " + p + "settled_at='' AND " + p + "discarded_at=''"
 }
 
+// purchaseWhere 生成限定店铺且尚未售出的买进单筛选条件。
 func purchaseWhere(shopID int64) string {
 	return "shop_id=" + strconv.FormatInt(shopID, 10) + " AND " + purchaseCond
 }
@@ -1238,6 +1264,7 @@ func similarity(a, b string) float64 {
 	return 1 - float64(dist)/float64(maxInt(la, lb))
 }
 
+// editDistance 使用动态规划计算两个字符串之间的最小编辑距离。
 func editDistance(a, b string) int {
 	ra, rb := []rune(a), []rune(b)
 	n, m := len(ra), len(rb)
@@ -1266,6 +1293,7 @@ func editDistance(a, b string) int {
 	return prev[m]
 }
 
+// minInt 返回三个整数中的最小值。
 func minInt(a, b, c int) int {
 	m := a
 	if b < m {
@@ -1277,6 +1305,7 @@ func minInt(a, b, c int) int {
 	return m
 }
 
+// maxInt 返回两个整数中的较大值。
 func maxInt(a, b int) int {
 	if a > b {
 		return a
@@ -1538,6 +1567,7 @@ type Stats struct {
 	MonthSales float64 `json:"month_sales"`
 }
 
+// handleStats 汇总首页销售、成本、利润、库存库龄和已结算口径。
 func handleStats(w http.ResponseWriter, r *http.Request) {
 	where, args := buildWhere(r) // shop-scope: buildWhere 内部已带 shop_id 条件
 
@@ -1796,6 +1826,7 @@ const itemCols = `id, product, COALESCE(product_norm,'') AS product_norm, parent
     COALESCE(cost_free,0) AS cost_free,
     created_at, updated_at`
 
+// scanItem 从数据库结果行扫描并派生一条记录。
 func scanItem(rows *sql.Rows) (Item, error) {
 	var it Item
 	err := rows.Scan(
@@ -1824,6 +1855,7 @@ func getItem(id int64, shopID int64) (Item, error) {
 	return scanItem(rows)
 }
 
+// updateItem 按编号和店铺写回记录，并使用 updated_at 做乐观锁冲突检查。
 func updateItem(it *Item, shopID int64) error {
 	now := versionStr()
 	it.UpdatedAt = now // 回写，保证响应里的 updated_at 可用于下一次乐观锁比较
@@ -2060,6 +2092,77 @@ func loadGroupAlloc(sid int64) map[int64]float64 {
 	return out
 }
 
+// loadGroupAllocForItems 只加载命中的卖单所在联单，供明细分页按需补成本。
+// 与 loadGroupAlloc 使用同一套成员快照和 groupAllocForItems，核算口径不变；
+// 区别是无关联单与无关商品不会再被搬进内存。
+func loadGroupAllocForItems(sid int64, itemIDs []int64) map[int64]float64 {
+	out := map[int64]float64{}
+	ids := uniqueIDs(itemIDs)
+	if db == nil || len(ids) == 0 {
+		return out
+	}
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(ids)), ",")
+	args := make([]interface{}, 0, len(ids)+1)
+	args = append(args, sid)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	mRows, err := db.Query(`SELECT DISTINCT gi.group_id, gi2.item_id
+        FROM group_items gi
+        JOIN group_items gi2 ON gi2.group_id=gi.group_id
+        JOIN link_groups g ON g.id=gi.group_id
+        WHERE g.shop_id=? AND gi.item_id IN (`+placeholders+`)`, args...)
+	if err != nil {
+		return out
+	}
+	members := map[int64][]int64{}
+	memberIDs := []int64{}
+	for mRows.Next() {
+		var gid, iid int64
+		if mRows.Scan(&gid, &iid) == nil {
+			members[gid] = append(members[gid], iid)
+			memberIDs = append(memberIDs, iid)
+		}
+	}
+	mRows.Close()
+	memberIDs = uniqueIDs(memberIDs)
+	if len(members) == 0 || len(memberIDs) == 0 {
+		return out
+	}
+
+	itemPlaceholders := strings.TrimRight(strings.Repeat("?,", len(memberIDs)), ",")
+	itemArgs := make([]interface{}, 0, len(memberIDs)+1)
+	itemArgs = append(itemArgs, sid)
+	for _, id := range memberIDs {
+		itemArgs = append(itemArgs, id)
+	}
+	iRows, err := db.Query("SELECT "+allocItemCols+" FROM items WHERE shop_id=? AND id IN ("+itemPlaceholders+")", itemArgs...)
+	if err != nil {
+		return out
+	}
+	idx := make(map[int64]Item, len(memberIDs))
+	for iRows.Next() {
+		it, e := scanAllocItem(iRows)
+		if e == nil {
+			idx[it.ID] = it
+		}
+	}
+	iRows.Close()
+
+	for _, gids := range members {
+		items := make([]Item, 0, len(gids))
+		for _, id := range gids {
+			if it, ok := idx[id]; ok {
+				items = append(items, it)
+			}
+		}
+		for id, unit := range groupAllocForItems(items) {
+			out[id] = unit
+		}
+	}
+	return out
+}
+
 // allocItemCols 只读取联单成本分摊需要的字段。
 // 分摊会被明细分页、首页统计、趋势、价格提示和导出反复调用；
 // 这里绝不读取 note / attachment / 各类标签与时间戳，避免为了几个金额字段
@@ -2070,6 +2173,7 @@ const allocItemCols = `id, product, COALESCE(product_norm,'') AS product_norm, p
     sell_price, sell_net, sell_order_no, sell_counterparty,
     COALESCE(cost_free,0) AS cost_free, COALESCE(discarded_at,'') AS discarded_at`
 
+// scanAllocItem 从精简列集扫描联单成本分摊所需的记录字段。
 func scanAllocItem(rows *sql.Rows) (Item, error) {
 	var it Item
 	err := rows.Scan(
@@ -2150,6 +2254,7 @@ func effectiveUnitCost(it Item, alloc map[int64]float64) float64 {
 	return 0
 }
 
+// computeProductProfit 按归一化商品名汇总销量、销售额、成本和利润。
 func computeProductProfit(sid int64) []productProfitRow {
 	// 所在联单里有买进单的明细：成本由联单买单核算，不能再算「未挂成本」。
 	// 与明细页 type=unlinked 的 SQL 保持同一口径，两处数字才对得上。

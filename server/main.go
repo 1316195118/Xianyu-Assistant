@@ -20,6 +20,7 @@ import (
 //go:embed webroot
 var webrootFS embed.FS
 
+// main 初始化后台任务和 HTTP 服务，并启动单二进制 Web 应用。
 func main() {
 	if err := initDB(); err != nil {
 		log.Fatalf("初始化数据库失败: %v", err)
@@ -71,7 +72,7 @@ func main() {
 	addr := ":" + port
 	log.Println("----------------------------------------")
 	log.Println(" 闲鱼售卖统计系统 已启动")
-	log.Println(" 本地访问: http://localhost" + addr)
+	log.Printf(" 本地访问: %q", "http://localhost"+addr) // #nosec G706 -- %q 会转义换行等控制字符，避免伪造日志行。
 	_, key, model := effectiveOCRConfig()
 	if key == "" {
 		log.Println(" [提示] 未配置识别 API，请在「设置」页填写，或手动录入订单。")
@@ -201,6 +202,7 @@ func spaHandler(sub fs.FS, fileServer http.Handler) http.Handler {
 	})
 }
 
+// requestOrigin 结合配置、环境变量和代理请求推导对外访问地址。
 func requestOrigin(r *http.Request) string {
 	// 反代场景下（Nginx/Caddy 终止 TLS 后回源 http），请求头与 TLS 都无法反映
 	// 真实对外 URL。优先用设置页里配的地址，其次 SITE_ORIGIN 环境变量；
@@ -285,6 +287,7 @@ func safeRequestHost(raw string) string {
 	return raw
 }
 
+// serveIndexHTML 按公开页路径注入 SEO 元数据并返回 SPA 入口 HTML。
 func serveIndexHTML(w http.ResponseWriter, r *http.Request, sub fs.FS) {
 	data, err := fs.ReadFile(sub, "index.html")
 	if err != nil {
@@ -318,7 +321,7 @@ func serveIndexHTML(w http.ResponseWriter, r *http.Request, sub fs.FS) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
+		_, _ = w.Write(data) // #nosec G705 -- 动态元数据均已经过 html.EscapeString 或 JSEscapeString，正文为固定 HTML。
 	}
 }
 
@@ -328,6 +331,7 @@ type indexMeta struct {
 	Robots      string
 }
 
+// indexMetaForPath 返回公开页面路径对应的标题、描述和 robots 规则。
 func indexMetaForPath(requestPath string) (indexMeta, bool) {
 	clean := strings.TrimSuffix(requestPath, "/")
 	switch clean {
@@ -364,6 +368,7 @@ func indexMetaForPath(requestPath string) (indexMeta, bool) {
 	}
 }
 
+// injectIndexMeta 将转义后的页面元数据和结构化数据写入入口 HTML。
 func injectIndexMeta(data []byte, meta indexMeta, origin, requestPath string) []byte {
 	out := string(data)
 	title := html.EscapeString(meta.Title)
@@ -413,6 +418,7 @@ func injectIndexMeta(data []byte, meta indexMeta, origin, requestPath string) []
 	return []byte(out)
 }
 
+// serveRobots 输出搜索引擎抓取规则和站点地图地址。
 func serveRobots(w http.ResponseWriter, r *http.Request) {
 	origin := strings.TrimSuffix(requestOrigin(r), "/")
 	body := "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /downloads/\nDisallow: /s/\n\nSitemap: " + origin + "/sitemap.xml\n"
@@ -423,6 +429,7 @@ func serveRobots(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// serveSitemap 输出公开页面和公开联单入口的 XML 站点地图。
 func serveSitemap(w http.ResponseWriter, r *http.Request) {
 	origin := html.EscapeString(strings.TrimSuffix(requestOrigin(r), "/"))
 	// lastmod 用二进制构建日期：法律页随版本发布更新，比写死日期更准确。
@@ -440,6 +447,7 @@ func serveSitemap(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// servePrecompressed 优先返回客户端支持的 Brotli 或 Gzip 静态资源副本。
 func servePrecompressed(w http.ResponseWriter, r *http.Request, sub fs.FS, clean string) bool {
 	if !strings.HasPrefix(clean, "assets/") {
 		return false
@@ -475,6 +483,7 @@ func servePrecompressed(w http.ResponseWriter, r *http.Request, sub fs.FS, clean
 	return false
 }
 
+// acceptsEncoding 判断 Accept-Encoding 是否接受指定压缩格式。
 func acceptsEncoding(header, encoding string) bool {
 	for _, item := range strings.Split(header, ",") {
 		parts := strings.Split(item, ";")

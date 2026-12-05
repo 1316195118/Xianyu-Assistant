@@ -55,6 +55,7 @@ const rtBufferSize = 32
 
 var realtimeHub = &rtHub{clients: make(map[*rtClient]struct{})}
 
+// online 返回当前实时事件订阅连接数。
 func (h *rtHub) online() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -74,6 +75,7 @@ func (h *rtHub) onlineInShop(shopID int64) int {
 	return n
 }
 
+// subscribe 注册实时客户端，并返回用于注销连接的函数。
 func (h *rtHub) subscribe(c *rtClient) func() {
 	h.mu.Lock()
 	h.clients[c] = struct{}{}
@@ -107,6 +109,7 @@ func (h *rtHub) broadcastPresence() {
 	h.mu.RUnlock()
 }
 
+// currentRev 返回实时事件流的当前版本号。
 func (h *rtHub) currentRev() int64 {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -244,7 +247,7 @@ var noBroadcastWrites = map[string]bool{
 	"/api/parse-text":        true,
 	"/api/match":             true,
 	"/api/purchases":         true,
-	"/api/settings/test":     true,
+	"/api/settings/verify":   true,
 	"/api/ocr-feedback":      true,
 	"/api/backup/verify":     true,
 	"/api/groups/candidates": true,
@@ -257,10 +260,12 @@ var quietWritePaths = map[string]bool{
 	"/api/client-state": true,
 }
 
+// quietWritePath 判断草稿和界面偏好等高频写入是否跳过审计与实时广播。
 func quietWritePath(path string) bool {
 	return quietWritePaths[path]
 }
 
+// shouldBroadcast 判断一次成功写入是否需要通知其它在线页面刷新。
 func shouldBroadcast(method, path string) bool {
 	if !isWriteMethod(method) {
 		return false
@@ -282,6 +287,7 @@ func shouldBroadcast(method, path string) bool {
 		path == "/api/import" || path == "/api/undo" || path == "/api/undo/ops"
 }
 
+// writeSSE 将单个实时事件编码为 Server-Sent Events 消息并刷新连接。
 func writeSSE(w io.Writer, f http.Flusher, ev rtEvent) error {
 	b, _ := json.Marshal(ev)
 	if ev.Kind == "change" && ev.ID > 0 {

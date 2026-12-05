@@ -74,6 +74,7 @@ function scheduleFlush() {
   flushTimer = setTimeout(flushPrefs, 600)
 }
 
+// writePref 写本地缓存并标记待同步，稍后合并上传。
 export function writePref(name, value) {
   if (!isPlainBody(value)) return
   const at = Date.now()
@@ -82,6 +83,7 @@ export function writePref(name, value) {
   scheduleFlush()
 }
 
+// pendingPrefNames 列出还没上传的偏好名，跳过草稿标记。
 function pendingPrefNames() {
   const names = []
   for (const name of Object.keys(LEGACY_KEYS)) {
@@ -101,7 +103,7 @@ function pendingPrefNames() {
 }
 
 // 把本机待上传的偏好推上去。网络失败就保留标记，下次再试（不弹错、不丢数据）。
-export async function flushPrefs() {
+async function flushPrefs() {
   for (const name of pendingPrefNames()) {
     const at = pendingAt(name)
     const raw = safeGet(cacheKey(name))
@@ -164,6 +166,7 @@ function scheduleDraftFlush() {
   draftTimer = setTimeout(flushDraft, 800)
 }
 
+// readDraft 读取当前店铺草稿，并把旧版全局草稿迁移过来。
 export function readDraft() {
   let raw = safeGet(draftKey())
   let at = Number(safeGet(draftAtKey()) || 0) || 0
@@ -207,7 +210,8 @@ export function writeDraft(form) {
   scheduleDraftFlush()
 }
 
-export async function flushDraft() {
+// flushDraft 上传未同步的草稿，成功后清掉待同步标记。
+async function flushDraft() {
   const pendingKey = draftPendingKey()
   const at = pendingAt(pendingKey)
   if (!at) return

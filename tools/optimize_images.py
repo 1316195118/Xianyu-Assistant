@@ -33,6 +33,7 @@ def output_path(source: Path) -> Path:
     return source.with_suffix(".webp")
 
 
+# should_skip 判断图片是否因类型、文件名或体积过小而跳过。
 def should_skip(path: Path, threshold: int) -> bool:
     if not path.is_file():
         return True
@@ -43,6 +44,7 @@ def should_skip(path: Path, threshold: int) -> bool:
     return path.stat().st_size < threshold
 
 
+# optimize 压缩单张图片并写入输出目录，返回压缩前后字节数。
 def optimize(source: Path, args: argparse.Namespace) -> tuple[int, int] | None:
     target = output_path(source)
     if target.exists() and not args.force:
@@ -81,6 +83,7 @@ def optimize(source: Path, args: argparse.Namespace) -> tuple[int, int] | None:
     return before, after
 
 
+# main 运行当前组件或脚本的主流程。
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", action="append", default=[], help="额外扫描目录；可重复")

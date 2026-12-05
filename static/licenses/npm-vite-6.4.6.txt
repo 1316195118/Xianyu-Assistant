@@ -1,3 +1,4 @@
+===== LICENSE.md =====
 # Vite core license
 Vite is released under the MIT license:
 

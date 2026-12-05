@@ -16,6 +16,7 @@ ws = websocket.create_connection(tab['webSocketDebuggerUrl'], timeout=180, suppr
 ID = [0]
 
 
+# cd 向浏览器调试连接发送命令并返回结果。
 def cd(method, params=None):
     ID[0] += 1
     ws.send(json.dumps({'id': ID[0], 'method': method, 'params': params or {}}))
@@ -25,11 +26,13 @@ def cd(method, params=None):
             return r
 
 
+# ev 在页面上下文中执行 JavaScript 并返回结果。
 def ev(expr):
     r = cd('Runtime.evaluate', {'expression': expr, 'returnByValue': True, 'awaitPromise': True})
     return (r.get('result') or {}).get('result', {}).get('value')
 
 
+# shot 捕获当前浏览器页面并保存为截图。
 def shot(name):
     d = cd('Page.captureScreenshot', {'format': 'png'})
     p = os.path.join(TEMP, name)

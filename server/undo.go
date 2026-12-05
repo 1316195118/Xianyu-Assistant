@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -171,6 +170,7 @@ func insertMapsOrIgnore(tx *sql.Tx, table string, cols []string, rows []map[stri
 	return insertMapsVerb(tx, "INSERT OR IGNORE INTO", table, cols, rows)
 }
 
+// insertMapsVerb 用固定表名和列名拼多行 INSERT，值全部走占位符。
 func insertMapsVerb(tx *sql.Tx, verb, table string, cols []string, rows []map[string]any) error {
 	if len(cols) == 0 || len(rows) == 0 {
 		return nil
@@ -179,7 +179,7 @@ func insertMapsVerb(tx *sql.Tx, verb, table string, cols []string, rows []map[st
 	for i := range cols {
 		ph[i] = "?"
 	}
-	q := verb + " " + table + "(" + strings.Join(cols, ",") + ") VALUES(" + strings.Join(ph, ",") + ")"
+	q := verb + " " + table + "(" + strings.Join(cols, ",") + ") VALUES(" + strings.Join(ph, ",") + ")" // #nosec G202 -- 表名和列名由恢复快照的固定结构提供，值全部走占位符。
 	stmt, err := tx.Prepare(q)
 	if err != nil {
 		return err
@@ -288,6 +288,7 @@ func decodeUndoSnapshot(data string) (*undoSnapshot, error) {
 	return &snap, nil
 }
 
+// normalizeUndoMaps 把快照里的 json.Number 还原成 int64 或 float64。
 func normalizeUndoMaps(rows []map[string]any) {
 	for _, m := range rows {
 		for k, v := range m {
@@ -410,16 +411,16 @@ func restoreDeletedGroup(tx *sql.Tx, snap *undoSnapshot) (int, error) {
 	return len(snap.Groups), nil
 }
 
-// snapshotBackupUndo 在删除备份文件前把文件全部字节 base64 存成快照并返回 token。
-// 文件超过 64MB、读取或保存失败只记日志并返回空 token，绝不阻断删除。
-func snapshotBackupUndo(name, path string) string {
-	data, err := os.ReadFile(path)
+// snapshotBackupUndo 在删除备份文件前把文件内容存成撤销快照并返回 token。
+// 读取通过备份目录的 os.Root 完成；超过 64MB 或保存失败时只记日志，不阻断删除。
+func snapshotBackupUndo(root *os.Root, name string) string {
+	data, err := root.ReadFile(name)
 	if err != nil {
-		log.Printf("撤销快照读取备份失败(%s): %v", name, err)
+		log.Printf("撤销快照读取备份失败(%q): %v", name, err) // #nosec G706 -- name 已经过备份名控制字符校验，并由 %q 转义。
 		return ""
 	}
 	if len(data) > 64<<20 {
-		log.Printf("备份 %s 超过 64MB，不提供撤销", name)
+		log.Printf("备份 %q 超过 64MB，不提供撤销", name) // #nosec G706 -- name 已经过备份名控制字符校验，并由 %q 转义。
 		return ""
 	}
 	snap := undoSnapshot{
@@ -446,10 +447,15 @@ func restoreDeletedBackup(snap *undoSnapshot) (int, error) {
 		return 0, fmt.Errorf("撤销快照备份内容解码失败: %w", err)
 	}
 	dir := backupDir()
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return 0, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, snap.BackupName), data, 0644); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	if err := root.WriteFile(snap.BackupName, data, 0600); err != nil {
 		return 0, err
 	}
 	return 1, nil

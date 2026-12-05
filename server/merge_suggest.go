@@ -41,6 +41,7 @@ type mergeSuggestion struct {
 }
 
 // GET /api/groups/merge-suggestions
+// handleGroupMergeSuggestions 返回可能重复的联单合并建议。
 func handleGroupMergeSuggestions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		writeError(w, 405, "method not allowed")

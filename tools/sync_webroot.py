@@ -73,6 +73,7 @@ def overwrite(src, dst):
         fo.write(data)
 
 
+# copy_tree 把构建产物复制进嵌入目录，可只取顶层指定项。
 def copy_tree(src_root, count, only_top=()):
     for base, dirs, files in os.walk(src_root):
         rel = os.path.relpath(base, src_root)
@@ -207,6 +208,7 @@ def sync_build_metadata(build):
         return str(state.get('version') or '') if 'state' in locals() else ''
 
 
+# sync 同步对应状态或数据。
 def sync():
     if not os.path.isdir(DIST):
         raise SystemExit('错误：web/dist 不存在，请先运行 npm run build')

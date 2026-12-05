@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestParseProduct 验证解析、商品相关回归场景。
 func TestParseProduct(t *testing.T) {
 	cases := []struct {
 		name, text, wantProduct string

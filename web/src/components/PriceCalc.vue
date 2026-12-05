@@ -77,6 +77,7 @@ watch(() => props.open, async (v) => {
   inputEl.value?.focus()
 })
 
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'Escape') { e.stopPropagation(); emit('close') }
 }

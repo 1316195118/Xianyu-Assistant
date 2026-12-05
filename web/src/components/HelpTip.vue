@@ -30,6 +30,7 @@ function clearHide() {
   if (hideTimer) { clearTimeout(hideTimer); hideTimer = null }
 }
 
+// show 显示提示浮层并计算可用位置。
 async function show() {
   clearHide()
   if (open.value) return
@@ -39,6 +40,7 @@ async function show() {
   place()
 }
 
+// hide 隐藏当前提示浮层。
 function hide() {
   clearHide()
   open.value = false
@@ -50,6 +52,7 @@ function scheduleHide() {
   hideTimer = setTimeout(() => { open.value = false }, 90)
 }
 
+// place 根据视口边界计算浮层位置。
 function place() {
   const b = btn.value
   const t = tip.value
@@ -74,6 +77,7 @@ function place() {
   pos.value = { top, left, arrow, above, ready: true }
 }
 
+// toggle 切换对应开关或选择状态。
 function toggle() {
   if (open.value) hide()
   else show()
@@ -84,6 +88,7 @@ function onDocPointer(e) {
   if (btn.value && btn.value.contains(e.target)) return
   hide()
 }
+// onDocKey 在按下 Escape 时关闭当前帮助提示。
 function onDocKey(e) {
   if (e.key === 'Escape') hide()
 }

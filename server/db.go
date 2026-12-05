@@ -11,6 +11,7 @@ import (
 
 var db *sql.DB
 
+// initDB 打开 SQLite 数据库、应用连接参数，并创建或迁移当前表结构。
 func initDB() error {
 	path := os.Getenv("DB_PATH")
 	if path == "" {
@@ -54,6 +55,7 @@ func initDB() error {
 	return nil
 }
 
+// createSchema 按幂等 SQL 创建店铺、记录、联单和费用等核心数据表。
 func createSchema() error {
 	q := `
 -- 店铺（一个闲鱼账号 = 一个店铺）。数据按 shop_id 逻辑隔离：
@@ -278,7 +280,7 @@ func repairSyncDupOnce() error {
 		return nil
 	}
 	drop := func(where string, args ...interface{}) error {
-		rows, err := db.Query("SELECT id FROM items WHERE "+where, args...)
+		rows, err := db.Query("SELECT id FROM items WHERE "+where, args...) // #nosec G202 -- where 仅由本函数内固定条件拼接，值使用绑定参数。
 		if err != nil {
 			return err
 		}
@@ -398,6 +400,7 @@ func migrateLegacy() error {
 	return err
 }
 
+// nowStr 返回数据库使用的本地时间字符串。
 func nowStr() string {
 	return time.Now().Format("2006-01-02 15:04:05")
 }
@@ -492,6 +495,7 @@ type gfBillRow struct {
 	PostFee    float64 // 商品邮费（POST_FEE）：预留给「闲鱼同步时带入买运费」。默认 0，开关关闭时不会写入。
 }
 
+// createBillCacheTable 创建闲鱼账单缓存表，保存订单费用与缓存版本。
 func createBillCacheTable() error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS gf_bills (
         order_no   TEXT PRIMARY KEY,
@@ -550,7 +554,7 @@ func loadBillCache(orderNos []string) map[string]*gfBillRow {
 		for _, s := range part {
 			args = append(args, s)
 		}
-		rows, err := db.Query("SELECT order_no, actual, auction, tech, basic, wuyou, billed, fee_version, post_fee FROM gf_bills WHERE order_no IN ("+ph+")", args...)
+		rows, err := db.Query("SELECT order_no, actual, auction, tech, basic, wuyou, billed, fee_version, post_fee FROM gf_bills WHERE order_no IN ("+ph+")", args...) // #nosec G202 -- ph 是按参数数量生成的纯问号占位符。
 		if err != nil {
 			return out
 		}

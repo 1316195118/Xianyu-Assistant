@@ -27,6 +27,7 @@ func TestMarkExistingScopedToShop(t *testing.T) {
 	}
 }
 
+// TestGFBackfillRanges 验证闲鱼、补拉、区间相关回归场景。
 func TestGFBackfillRanges(t *testing.T) {
 	rs := gfBackfillRanges(3)
 	if len(rs) != 3 {
@@ -47,6 +48,7 @@ func TestGFBackfillRanges(t *testing.T) {
 	}
 }
 
+// TestGFBackfillBatch 验证闲鱼、补拉、批量相关回归场景。
 func TestGFBackfillBatch(t *testing.T) {
 	rs, next, remaining := gfBackfillBatch(36, 0)
 	if len(rs) != gfBackfillBatchSize || next != gfBackfillBatchSize || remaining != 33 {
@@ -215,6 +217,7 @@ func TestGFBillCacheVersionInvalidatesLegacyFeeData(t *testing.T) {
 	}
 }
 
+// TestGFBillCacheSchemaUpgradeAddsFeeSplitColumns 验证闲鱼、账单、缓存、表结构、升级、增加、费用、拆分、列相关回归场景。
 func TestGFBillCacheSchemaUpgradeAddsFeeSplitColumns(t *testing.T) {
 	newExtrasEnv(t)
 	if _, err := db.Exec(`DROP TABLE gf_bills`); err != nil {

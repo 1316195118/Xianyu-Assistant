@@ -29,6 +29,7 @@ const err = ref('')
 
 const total = computed(() => shops.value.length)
 
+// close 关闭当前浮层或对话框。
 function close() { emit('close') }
 
 function startEdit(s) {
@@ -38,8 +39,10 @@ function startEdit(s) {
   editPassword.value = ''
   err.value = ''
 }
+// cancelEdit 退出编辑态并清掉错误提示。
 function cancelEdit() { editingId.value = 0; err.value = '' }
 
+// saveEdit 保存店铺名称、颜色与排序，可同时改密码。
 async function saveEdit(s) {
   const name = editName.value.trim()
   if (!name || busy.value) return
@@ -78,6 +81,7 @@ async function clearPassword(s) {
   } catch (e) { err.value = e.message || '清除失败' }
 }
 
+// removeShop 二次确认后归档店铺，记录本身保留。
 async function removeShop(s) {
   const ok = await confirm({
     title: '删除店铺',
@@ -106,6 +110,7 @@ async function removeShop(s) {
   }
 }
 
+// submitCreate 新建店铺并切换到新店。
 async function submitCreate() {
   const name = newName.value.trim()
   if (!name || busy.value) return
@@ -125,6 +130,7 @@ async function submitCreate() {
   }
 }
 
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'Escape') {
     if (editingId.value) { cancelEdit(); return }
@@ -149,6 +155,7 @@ onUnmounted(() => {
 // 移动端底部 sheet：与其它二级窗口保持同一套下拉关闭手感
 let dragY = null
 let dragTop = 0
+// onHeadDown 记录移动端店铺面板的关闭手势起点。
 function onHeadDown(e) {
   if (window.innerWidth > 600) return
   const el = panelEl.value
@@ -159,6 +166,7 @@ function onHeadDown(e) {
   dragY = y
   dragTop = 0
 }
+// onHeadMove 根据下拉距离移动店铺面板，并限制最大位移。
 function onHeadMove(e) {
   if (dragY == null) return
   const d = e.touches[0].clientY - dragY
@@ -167,6 +175,7 @@ function onHeadMove(e) {
   dragTop = Math.min(160, d * 0.55)
   if (panelEl.value) panelEl.value.style.transform = `translateY(${dragTop}px)`
 }
+// onHeadEnd 根据下拉距离关闭店铺面板，否则回弹到原位。
 function onHeadEnd() {
   if (dragY == null) return
   const shouldClose = dragTop > 64

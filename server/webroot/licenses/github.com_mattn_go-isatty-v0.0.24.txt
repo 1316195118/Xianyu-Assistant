@@ -1,3 +1,4 @@
+===== LICENSE =====
 Copyright (c) Yasuhiro MATSUMOTO <mattn.jp@gmail.com>
 
 MIT License (Expat)

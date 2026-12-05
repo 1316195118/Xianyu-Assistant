@@ -59,6 +59,7 @@ func TestMergeRenewCookiesNoHeaderKeepsLocal(t *testing.T) {
 	}
 }
 
+// TestRenewAndLoadClientUsesFreshCookie 验证续期、与、加载、客户端、使用、最新、Cookie相关回归场景。
 func TestRenewAndLoadClientUsesFreshCookie(t *testing.T) {
 	newExtrasEnv(t)
 	const shop int64 = 79
@@ -77,6 +78,7 @@ func TestRenewAndLoadClientUsesFreshCookie(t *testing.T) {
 	}
 }
 
+// TestRenewAndLoadClientReloadsEvenWhenRenewFails 验证续期、与、加载、客户端、重新加载、即使、当、续期、失败相关回归场景。
 func TestRenewAndLoadClientReloadsEvenWhenRenewFails(t *testing.T) {
 	newExtrasEnv(t)
 	const shop int64 = 80
@@ -96,6 +98,7 @@ func TestRenewAndLoadClientReloadsEvenWhenRenewFails(t *testing.T) {
 	}
 }
 
+// TestCanRecoverSessionWithSavedSSO 验证判断是否可以、恢复、会话、带、已保存、单点登录相关回归场景。
 func TestCanRecoverSessionWithSavedSSO(t *testing.T) {
 	newExtrasEnv(t)
 	const shop int64 = 81

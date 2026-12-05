@@ -23,6 +23,7 @@ const (
 	shipEpsSQL  = "0.1"
 )
 
+// remapShipTags 按规则版本一次性重写历史发货标签，执行过则跳过。
 func remapShipTags() {
 	if getSetting("ship_tag_rule") == shipTagRuleVersion {
 		return

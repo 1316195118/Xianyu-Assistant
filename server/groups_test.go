@@ -159,6 +159,7 @@ func TestSettleReleasesHolding(t *testing.T) {
 	}
 }
 
+// TestHoldingSubtractsSoldCostsOnce 验证在库、扣减、已售、成本、一次相关回归场景。
 func TestHoldingSubtractsSoldCostsOnce(t *testing.T) {
 	os.Setenv("DB_PATH", t.TempDir()+"/holding.db")
 	defer os.Unsetenv("DB_PATH")
@@ -199,6 +200,7 @@ func TestHoldingSubtractsSoldCostsOnce(t *testing.T) {
 	}
 }
 
+// callStats 调用统计接口并解码响应，供用例核对数值。
 func callStats(t *testing.T) Stats {
 	req := httptest.NewRequest("GET", "/api/stats", nil)
 	w := httptest.NewRecorder()
@@ -210,6 +212,7 @@ func callStats(t *testing.T) Stats {
 	return s
 }
 
+// TestStandaloneShippingCountedOnce 验证独立、运费、计数、一次相关回归场景。
 func TestStandaloneShippingCountedOnce(t *testing.T) {
 	os.Setenv("DB_PATH", t.TempDir()+"/shipping.db")
 	defer os.Unsetenv("DB_PATH")
@@ -273,6 +276,7 @@ func TestShippingNotInferredAsFee(t *testing.T) {
 	}
 }
 
+// TestMergeGroupsRollbackKeepsAllWrites 验证merge、联单、回滚、保留、全部、写入相关回归场景。
 func TestMergeGroupsRollbackKeepsAllWrites(t *testing.T) {
 	os.Setenv("DB_PATH", t.TempDir()+"/merge-rollback.db")
 	defer os.Unsetenv("DB_PATH")

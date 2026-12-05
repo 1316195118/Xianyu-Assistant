@@ -68,10 +68,14 @@ const settleMask = maskCloser(closeSettle)
 const historyMask = maskCloser(closeHistory)
 const assignMask = maskCloser(closeAssign)
 
+// fmtDate 将日期时间格式化为寄卖页使用的短日期。
 const fmtDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+// round2 将金额四舍五入到分。
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
+// isPending 判断寄卖或代采记录是否仍待结算。
 const isPending = (n) => Number(n) > 0.005
 
+// applyRange 按预设时间范围更新结算查询条件。
 function applyRange(key) {
   settingRange = true
   rangeKey.value = key
@@ -101,6 +105,7 @@ function applyRange(key) {
   }, 0)
 }
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   const seq = ++loadSeq
   if (!data.value) loading.value = true
@@ -162,10 +167,12 @@ const rawList = computed(() => {
   return (isBuy.value ? data.value.buyers : data.value.owners) || []
 })
 
+// normalizeOwnerSearch 去除空白、大小写和常见分隔符影响。
 function normalizeOwnerSearch(value) {
   return String(value || '').toLocaleLowerCase('zh-CN').replace(/[\s·•._\-，,。]/g, '')
 }
 
+// editDistance 计算归属人名称之间的最小编辑距离。
 function editDistance(a, b) {
   const left = Array.from(a)
   const right = Array.from(b)
@@ -182,6 +189,7 @@ function editDistance(a, b) {
   return prev[right.length]
 }
 
+// ownerMatchScore 综合精确包含和编辑距离计算归属人搜索得分。
 function ownerMatchScore(name, keyword) {
   const source = normalizeOwnerSearch(name)
   const key = normalizeOwnerSearch(keyword)
@@ -334,6 +342,7 @@ const settlePending = computed(() => Number(settleOwner.value?.pending) || 0)
 const settleRemaining = computed(() => Math.max(0, settlePending.value - (Number(settleAmount.value) || 0)))
 const historyTotal = computed(() => round2(history.value.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)))
 
+// switchTab 在寄卖与代采账本之间切换。
 function switchTab(key) {
   if (tab.value === key) return
   tab.value = key
@@ -345,22 +354,26 @@ watch(() => props.focusNonce, () => {
   if (props.initialTab === 'buy' || props.initialTab === 'sell') switchTab(props.initialTab)
 })
 
+// resetFilters 清除归属人、时间和状态筛选。
 function resetFilters() {
   q.value = ''
   active.value = ''
   applyRange('month')
 }
 
+// clearSearch 清空归属人搜索并恢复完整候选。
 function clearSearch() {
   q.value = ''
   searchIndex.value = 0
   searchOpen.value = true
 }
 
+// pickOwner 选择归属人并应用对应账本筛选。
 function pickOwner(name) {
   active.value = active.value === name ? '' : name
 }
 
+// onSearchFocus 展开归属人候选并计算浮层位置。
 function onSearchFocus() {
   searchOpen.value = true
   searchIndex.value = 0
@@ -375,12 +388,14 @@ function onSearchFocus() {
   })
 }
 
+// onSearchInput 更新归属人候选、匹配高亮和浮层位置。
 function onSearchInput() {
   searchOpen.value = true
   searchIndex.value = 0
   nextTick(updateSearchPlacement)
 }
 
+// updateSearchPlacement 根据输入框和视口更新候选浮层位置。
 function updateSearchPlacement() {
   const el = ownerSearchEl.value
   if (!el) {
@@ -395,12 +410,14 @@ function updateSearchPlacement() {
   searchDropUp.value = below < Math.min(260, wanted) && above > below
 }
 
+// closeSearchSoon 延迟关闭搜索候选，给点击候选留出事件时间。
 function closeSearchSoon() {
   setTimeout(() => {
     searchOpen.value = false
   }, 120)
 }
 
+// selectSearchOwner 选中键盘高亮的归属人。
 function selectSearchOwner(owner) {
   q.value = owner
   active.value = owner
@@ -409,6 +426,7 @@ function selectSearchOwner(owner) {
   if (!rawList.value.some((row) => row.owner === owner)) applyRange('all')
 }
 
+// onSearchKeydown 支持候选上下移动、确认和退出。
 function onSearchKeydown(event) {
   if (event.key === 'Escape') {
     searchOpen.value = false
@@ -436,15 +454,18 @@ function onSearchKeydown(event) {
   }
 }
 
+// initial 初始化寄卖页面的查询与交互状态。
 function initial(name) {
   return Array.from(String(name || '?'))[0] || '?'
 }
 
+// statusText 返回寄卖或代采结算状态文案。
 function statusText(owner) {
   if (!isPending(owner.pending)) return '已结清'
   return isBuy.value ? '待收款' : '待结算'
 }
 
+// settleProgress 计算某归属人已结算金额的进度比例。
 function settleProgress(owner) {
   const settled = Number(owner.settled) || 0
   const pending = Number(owner.pending) || 0
@@ -452,30 +473,36 @@ function settleProgress(owner) {
   return base > 0 ? Math.min(100, Math.max(0, (settled / base) * 100)) : 0
 }
 
+// previewItems 返回结算浮层中当前可见的记录子集。
 function previewItems(owner) {
   return (owner.items || []).filter((item) => item.product).slice(0, 2)
 }
 
+// dayOf 从交易时间中提取日期，用于库龄和分组展示。
 function dayOf(value) {
   return String(value || '').slice(0, 10) || '—'
 }
 
+// setSettleAmount 选择整单或指定金额作为本次结算值。
 function setSettleAmount(ratio) {
   settleAmount.value = ratio === 'all'
     ? settlePending.value
     : round2(settlePending.value * ratio)
 }
 
+// rememberFocus 记录浮层打开前的焦点，以便关闭后恢复。
 function rememberFocus(target) {
   return target instanceof HTMLElement ? target : document.activeElement instanceof HTMLElement ? document.activeElement : null
 }
 
+// restoreFocus 在浮层关闭后恢复原焦点元素。
 function restoreFocus(target) {
   nextTick(() => {
     if (target?.isConnected) target.focus()
   })
 }
 
+// openSettle 载入归属人待结算记录并打开结算浮层。
 function openSettle(owner) {
   settleReturnFocus = rememberFocus(document.activeElement)
   settleOwner.value = owner
@@ -485,18 +512,21 @@ function openSettle(owner) {
   nextTick(() => settleDialog.value?.querySelector('#cs-settle-amount')?.focus())
 }
 
+// closeSettle 关闭结算浮层并恢复页面焦点。
 function closeSettle() {
   if (!settleOpen.value) return
   settleOpen.value = false
   restoreFocus(settleReturnFocus)
 }
 
+// closeHistory 关闭结算历史浮层。
 function closeHistory() {
   if (!historyOpen.value) return
   historyOpen.value = false
   restoreFocus(historyReturnFocus)
 }
 
+// closeAssign 关闭归属人分配浮层。
 function closeAssign() {
   if (!assignOpen.value) return
   assignOpen.value = false
@@ -504,6 +534,7 @@ function closeAssign() {
   restoreFocus(assignReturnFocus)
 }
 
+// onOverlayKeydown 处理浮层的 Escape 关闭和焦点循环。
 function onOverlayKeydown(event) {
   if (document.querySelector('.confirm-mask')) return
   const dialog = settleOpen.value
@@ -544,6 +575,7 @@ function onOverlayKeydown(event) {
   }
 }
 
+// submitSettle 校验金额后创建寄卖或代采结算单。
 async function submitSettle() {
   if (!settleOwner.value || settleBusy.value) return
   const amount = round2(settleAmount.value)
@@ -566,6 +598,7 @@ async function submitSettle() {
   }
 }
 
+// fetchHistory 读取指定归属人的历史结算记录。
 async function fetchHistory() {
   if (!historyOwner.value) return
   historyLoading.value = true
@@ -580,6 +613,7 @@ async function fetchHistory() {
   }
 }
 
+// openHistory 打开指定归属人的结算历史。
 async function openHistory(owner) {
   historyReturnFocus = rememberFocus(document.activeElement)
   historyOwner.value = owner.owner
@@ -591,6 +625,7 @@ async function openHistory(owner) {
   await fetchHistory()
 }
 
+// openAssign 打开记录归属人批量分配浮层。
 async function openAssign(owner) {
   assignReturnFocus = rememberFocus(document.activeElement)
   assignTarget.value = owner
@@ -606,6 +641,7 @@ async function openAssign(owner) {
   }
 }
 
+// submitAssign 将选中记录分配到指定归属人。
 async function submitAssign() {
   if (assignBusy.value || !assignTarget.value) return
   const owner = assignName.value.trim()
@@ -636,6 +672,7 @@ async function submitAssign() {
   }
 }
 
+// openItemDetail 以只读模式打开寄卖记录详情。
 async function openItemDetail(item) {
   if (!item?.id || itemLoadingId.value) return
   itemLoadingId.value = item.id
@@ -648,15 +685,18 @@ async function openItemDetail(item) {
   }
 }
 
+// closeItemDetail 关闭寄卖记录详情浮层。
 function closeItemDetail() {
   itemDetail.value = null
 }
 
+// onItemSaved 在详情修改保存后刷新寄卖账本。
 function onItemSaved() {
   closeItemDetail()
   load()
 }
 
+// delSettlement 确认后撤销指定结算单并刷新余额。
 async function delSettlement(row) {
   const buy = historyKind.value === 'buy'
   const ok = await confirm({

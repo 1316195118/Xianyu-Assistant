@@ -628,6 +628,40 @@ test('实时连接检查会同步工具栏角标：可用为 ✓，不可用为 
   assert.equal(badCase.badgeTexts.at(-1), '!', '连接不可用时角标显示 !')
 })
 
+test('同步动作失败但实时连接正常时角标显示 ✓', async () => {
+  const { context, badgeTexts } = makeBackground({
+    config: { autoRefreshLogin: false, bridgeToken: 'pair-token' },
+    cookies: {
+      goofish: [
+        { name: 'cookie2', value: 'valid-cookie' },
+        { name: 'unb', value: 'user-1' }
+      ]
+    },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/api/goofish/status')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            logged_in: true, session_valid: true, order_api_valid: true,
+            expired: false, sync_error: ''
+          })
+        }
+      }
+      if (url.endsWith('/api/goofish/bridge/heartbeat')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true }) }
+      }
+      if (url.endsWith('/api/goofish/rebind')) {
+        return { ok: false, status: 429, json: async () => ({ error: '本次校验过于频繁' }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    }
+  })
+  const result = await context.syncNow(true)
+  assert.equal(result.ok, false, '本次提交应反映为失败')
+  assert.deepEqual(badgeTexts, ['!', '✓'], '失败角标应由实时连接结果纠正')
+})
+
 test('有扩展更新时角标优先显示 ↑，不被连接状态覆盖', async () => {
   const { context, badgeTexts } = makeBackground({
     cookies: { goofish: [] },

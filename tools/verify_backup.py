@@ -83,6 +83,7 @@ def db_items_count(path):
     raise last_err
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     ap = argparse.ArgumentParser(
         description="对账：线上 /api/export items 数 vs 最新 xianyu-*.db 备份 items 表行数"

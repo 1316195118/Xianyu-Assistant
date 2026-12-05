@@ -9,6 +9,7 @@ import (
 	"time"
 )
 
+// TestAlipayApplyExactShippingOverridesOldValue 验证支付宝、应用、精确、运费、覆盖、旧值、值相关回归场景。
 func TestAlipayApplyExactShippingOverridesOldValue(t *testing.T) {
 	newExtrasEnv(t)
 	const orderNo = "EXACT-SHIP-1"

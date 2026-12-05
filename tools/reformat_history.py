@@ -175,6 +175,7 @@ def build_changelog(history):
     return ''.join(parts)
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     check_only = '--check' in sys.argv
     hist_path = os.path.join(V.VERSION_DIR, V.HISTORY)

@@ -52,6 +52,7 @@ const expandedAuditId = ref(0)
 const tabLabel = computed(() => tabs.value.find((x) => x.key === tab.value)?.label || '经营中心')
 const isBusy = computed(() => !!loading.value[tab.value])
 
+// loadHealth 读取经营数据体检问题和健康评分。
 async function loadHealth() {
   if (loading.value.health) return
   loading.value = { ...loading.value, health: true }
@@ -65,6 +66,7 @@ async function loadHealth() {
   }
 }
 
+// loadTransport 读取物流费用与订单匹配结果。
 async function loadTransport() {
   if (loading.value.transport) return
   loading.value = { ...loading.value, transport: true }
@@ -78,6 +80,7 @@ async function loadTransport() {
   }
 }
 
+// loadFees 读取平台服务费、估算值和核销状态。
 async function loadFees() {
   if (loading.value.fees) return
   loading.value = { ...loading.value, fees: true }
@@ -91,6 +94,7 @@ async function loadFees() {
   }
 }
 
+// loadOwnerBook 汇总寄卖人与代采人的待结算记录。
 async function loadOwnerBook() {
   if (loading.value.owners) return
   loading.value = { ...loading.value, owners: true }
@@ -108,6 +112,7 @@ async function loadOwnerBook() {
   }
 }
 
+// loadLots 读取商品批次、剩余库存和库龄。
 async function loadLots() {
   if (loading.value.lots) return
   loading.value = { ...loading.value, lots: true }
@@ -123,6 +128,7 @@ async function loadLots() {
 
 const targetMargin = ref(25)
 const pricingQuery = ref('')
+// loadPricing 读取基于库存成本和目标毛利的定价建议。
 async function loadPricing(force = false) {
   if (loading.value.pricing && !force) return
   loading.value = { ...loading.value, pricing: true }
@@ -136,6 +142,7 @@ async function loadPricing(force = false) {
   }
 }
 
+// loadMulti 读取各店铺经营指标对比。
 async function loadMulti() {
   if (!props.globalAdmin || loading.value.multi) return
   loading.value = { ...loading.value, multi: true }
@@ -149,6 +156,7 @@ async function loadMulti() {
   }
 }
 
+// loadTodoCenter 读取经营异常与待办汇总。
 async function loadTodoCenter() {
   if (loading.value.todo) return
   loading.value = { ...loading.value, todo: true }
@@ -162,6 +170,7 @@ async function loadTodoCenter() {
   }
 }
 
+// loadAudit 按关键词和条数读取操作审计记录。
 async function loadAudit() {
   if (loading.value.audit) return
   loading.value = { ...loading.value, audit: true }
@@ -176,6 +185,7 @@ async function loadAudit() {
   }
 }
 
+// loadQualityTrend 读取经营数据质量评分的变化趋势。
 async function loadQualityTrend() {
   if (loading.value.quality) return
   loading.value = { ...loading.value, quality: true }
@@ -194,9 +204,11 @@ const loaders = {
   todo: loadTodoCenter, owners: loadOwnerBook, lots: loadLots, pricing: loadPricing,
   audit: loadAudit, quality: loadQualityTrend, multi: loadMulti
 }
+// ensureTab 在页签首次打开时按需加载对应数据。
 function ensureTab(key = tab.value) {
   loaders[key]?.()
 }
+// selectTab 切换经营中心页签并触发惰性加载。
 function selectTab(key) {
   if (!tabs.value.some((item) => item.key === key)) return
   tab.value = key
@@ -220,6 +232,7 @@ watch(() => props.refreshKey, () => {
   ensureTab()
 })
 
+// money 将金额格式化为带货币符号和两位小数的文本。
 const money = (v) => fmtMoney(Number(v) || 0)
 const statusLabel = {
   matched: '已匹配', estimated: '估算匹配', pending: '待补单号',
@@ -230,6 +243,7 @@ const statusClass = {
   pending_bill: 'warn', pending_fix: 'info', discrepancy: 'bad', reconciled: 'good'
 }
 
+// issueAction 返回经营问题对应的修复入口文案。
 function issueAction(issue) {
   if (!issue) return
   if (issue.action === 'operations') {
@@ -246,6 +260,7 @@ function issueAction(issue) {
   }
   emit('goto-records', issue.filter ? { type: issue.filter } : {})
 }
+// openIssueItem 从数据体检问题跳转到相关明细记录。
 function openIssueItem(item) {
   if (!item?.id) return
   emit('goto-record', item.id)
@@ -255,18 +270,22 @@ const auditEntityLabels = {
   record: '交易记录', group: '联单', operations: '经营数据', sync: '同步',
   bill_import: '账单导入', settings: '设置', dataset: '数据', system: '系统'
 }
+// auditEntityLabel 返回审计记录实体类型的中文名称。
 function auditEntityLabel(row) {
   const label = auditEntityLabels[row?.entity_type] || row?.entity_type || '系统'
   return row?.entity_id ? `${label} #${row.entity_id}` : label
 }
+// auditCanOpen 判断审计记录能否跳转到对应业务对象。
 function auditCanOpen(row) {
   return !!row?.entity_id && (row.entity_type === 'record' || row.entity_type === 'group')
 }
+// openAuditEntity 根据审计实体类型打开对应记录。
 function openAuditEntity(row) {
   if (!auditCanOpen(row)) return
   if (row.entity_type === 'group') emit('goto-group', row.entity_id)
   else emit('goto-record', row.entity_id)
 }
+// auditChanges 将审计快照中的变更对象转为可展示列表。
 function auditChanges(row) {
   const changes = row?.detail?.changes
   if (!changes || typeof changes !== 'object') return []
@@ -276,11 +295,13 @@ function auditChanges(row) {
     after: value && typeof value === 'object' && 'after' in value ? value.after : value
   }))
 }
+// auditValue 将审计字段值格式化为简短可读文本。
 function auditValue(value) {
   if (value === null || value === undefined || value === '') return '空'
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
+// searchAudit 按当前关键词和数量重新查询审计记录。
 function searchAudit() {
   expandedAuditId.value = 0
   loadAudit()
@@ -328,6 +349,7 @@ const transportApply = ref(true)
 const transportForce = ref(false)
 const transportBusy = ref(false)
 
+// parseCSVLine 解析一行 CSV，并正确处理引号、逗号和转义双引号。
 function parseCSVLine(line) {
   const cells = []
   let cur = ''
@@ -346,11 +368,14 @@ function parseCSVLine(line) {
   cells.push(cur.trim())
   return cells
 }
+// detectColumn 通过规范化表头名称查找目标列索引。
 function detectColumn(headers, names) {
+  // norm 去除表头空白和分隔符并转为小写，便于模糊识别列名。
   const norm = (x) => String(x || '').toLowerCase().replace(/[\s_-]/g, '')
   const wanted = names.map(norm)
   return headers.findIndex((h) => wanted.includes(norm(h)))
 }
+// parseTransportFile 识别物流账单表头并转换为待导入行。
 function parseTransportFile(text) {
   const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter((x) => x.trim())
   if (!lines.length) return []
@@ -376,6 +401,7 @@ function parseTransportFile(text) {
     }
   }).filter((x) => x.amount > 0)
 }
+// onTransportFile 读取用户选择的物流账单文件并解析预览。
 function onTransportFile(e) {
   const file = e.target.files?.[0]
   if (!file) return
@@ -392,6 +418,7 @@ function onTransportFile(e) {
   reader.readAsText(file, 'utf-8')
   e.target.value = ''
 }
+// applyTransport 预检或应用物流费用行并提示冲突数量。
 async function applyTransport() {
   if (!transportRows.value.length || transportBusy.value) return
   transportBusy.value = true
@@ -410,6 +437,7 @@ async function applyTransport() {
     transportBusy.value = false
   }
 }
+// downloadTransportTemplate 下载物流账单 CSV 模板。
 function downloadTransportTemplate() {
   const text = '\uFEFF订单号,运单号,快递公司,运费,时间,备注\nSY1234567890123456789,SF1234567890,顺丰,12.00,2026-11-23 10:00:00,示例行，请删除\n'
   const a = document.createElement('a')
@@ -422,9 +450,11 @@ function downloadTransportTemplate() {
 // ---------- 服务费 ----------
 const feePicked = ref({})
 const feeBusy = ref(false)
+// toggleFee 切换单条服务费差异是否纳入核销。
 function toggleFee(id) {
   feePicked.value = { ...feePicked.value, [id]: !feePicked.value[id] }
 }
+// toggleFeeAll 全选或取消选择未核销的服务费差异。
 function toggleFeeAll() {
   const rows = fees.value?.items || []
   const active = rows.filter((x) => x.status !== 'reconciled')
@@ -433,6 +463,7 @@ function toggleFeeAll() {
   for (const r of active) next[r.item_id] = !all
   feePicked.value = next
 }
+// reconcileFees 将确认过的服务费差异批量标记为已核销。
 async function reconcileFees(ids, note = '') {
   if (!ids.length || feeBusy.value) return
   feeBusy.value = true
@@ -447,10 +478,12 @@ async function reconcileFees(ids, note = '') {
     feeBusy.value = false
   }
 }
+// reconcilePicked 提交当前勾选的服务费核销项。
 function reconcilePicked() {
   const ids = Object.keys(feePicked.value).filter((id) => feePicked.value[id]).map(Number)
   reconcileFees(ids)
 }
+// onAlipayRefresh 在支付宝账单应用后刷新费用数据。
 async function onAlipayRefresh() {
   await Promise.all([loadFees(), loadTransport(), loadHealth()])
   emit('refresh')
@@ -468,6 +501,7 @@ const filteredOwners = computed(() => {
   const q = ownerSearch.value.trim()
   return (ownerBook.value || []).filter((x) => !q || x.owner.includes(q) || x.kindLabel.includes(q))
 })
+// openStatement 按归属人、类型和日期范围载入对账单。
 async function openStatement(owner, kind = 'sell') {
   selectedOwner.value = owner
   statementKind.value = kind
@@ -483,7 +517,9 @@ async function openStatement(owner, kind = 'sell') {
     statementLoading.value = false
   }
 }
+// printStatement 调用浏览器打印当前归属人对账单。
 function printStatement() { window.print() }
+// copyStatement 将当前对账单摘要复制到剪贴板。
 async function copyStatement() {
   const s = statement.value
   if (!s) return
@@ -507,12 +543,14 @@ async function copyStatement() {
 // ---------- 采购批次 ----------
 const lotEdit = ref(null)
 const lotBusy = ref(false)
+// editLot 载入指定批次的元数据到编辑表单。
 function editLot(row) {
   lotEdit.value = {
     item_id: row.id, batch_no: row.batch_no || '', supplier: row.supplier || '', note: row.note || '',
     product: row.product, expected_updated_at: row.updated_at || ''
   }
 }
+// saveLot 保存批次备注、来源等元数据并刷新列表。
 async function saveLot() {
   if (!lotEdit.value || lotBusy.value) return
   lotBusy.value = true
@@ -533,6 +571,7 @@ async function saveLot() {
     lotBusy.value = false
   }
 }
+// ageClass 根据库存天数返回库龄警示样式。
 function ageClass(days) {
   return days > 90 ? 'bad' : days > 60 ? 'warn' : days > 30 ? 'info' : 'good'
 }
@@ -541,6 +580,7 @@ const shownPricing = computed(() => {
   const q = pricingQuery.value.trim().toLowerCase()
   return (pricing.value?.items || []).filter((x) => !q || x.product.toLowerCase().includes(q))
 })
+// usePrice 将建议售价复制到剪贴板供发布商品使用。
 function usePrice(row) {
   emit('use-price', {
     product: row.product,
@@ -552,6 +592,7 @@ function usePrice(row) {
 }
 
 const maxShopProfit = computed(() => Math.max(1, ...((multi.value?.items || []).map((x) => Math.max(0, Number(x.profit) || 0)))))
+// openShop 切换到多店指标对应的店铺。
 function openShop(row) {
   if (!row?.id) return
   switchShop(row.id)

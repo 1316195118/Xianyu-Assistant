@@ -34,6 +34,7 @@ let appliedSnapshot = ''      // 表单被程序回填后的快照，用来判�
 // 这样从联单里点订单进来不会手一滑就改坏数据。
 const readonly = ref(false)
 watch(() => props.viewOnly, (v) => { readonly.value = !!v }, { immediate: true })
+// startEdit 根据新增或编辑模式初始化表单、草稿和关联数据。
 function startEdit() {
   readonly.value = false
   errMsg.value = ''
@@ -51,6 +52,7 @@ function toLocalInput(v) {
   if (dayOnly) return `${dayOnly[1]}T00:00:00`
   return ''
 }
+// fromLocalInput 判断记录是否由手工录入而非同步生成。
 function fromLocalInput(v) {
   const s = String(v || '').trim()
   if (!s) return ''
@@ -82,6 +84,7 @@ const editShowSell = computed(() => {
   return k === 'sale' || k === 'standalone'
 })
 
+// blank 返回一份完整的空白记录表单。
 const blank = () => ({
   product: '',
   buy_price: 0, buy_shipping: 0, buy_ship_tag: '', buy_order_no: '', buy_time: '', buy_counterparty: '',
@@ -120,6 +123,7 @@ const ownerCandidates = computed(() => {
   const q = (form.owner || '').trim()
   return ownerAll.value.filter((n) => !q || n.includes(q))
 })
+// loadOwners 读取可用于寄卖和代采记录的归属人列表。
 async function loadOwners() {
   try {
     const names = (await api.consignOwners()).owners || []
@@ -127,6 +131,7 @@ async function loadOwners() {
       .sort((a, b) => a.localeCompare(b, 'zh-CN'))
   } catch (e) { /* 忽略 */ }
 }
+// pickOwner 将输入框内容规范化后写入记录归属人。
 function pickOwner(n) {
   const name = String(n || '').trim()
   if (!name) return
@@ -136,6 +141,7 @@ function pickOwner(n) {
   }
   ownerOpen.value = false
 }
+// ownerBlur 在归属人输入框失焦后收起候选列表。
 function ownerBlur() { setTimeout(() => { ownerOpen.value = false }, 130) }
 
 // ---------- 同商品历史成交价：输入商品名后给定价参考 ----------
@@ -164,8 +170,11 @@ watch(() => form.product, (name) => {
 //   卖单：有运费 → 卖家承担，无运费 → 买家承担
 // 手动改过标签就以手动为准，直到金额本身再变一次，再回到自动。
 const SHIP_EPS = 0.1
+// hasShip 判断记录是否已经有发货或运单信息。
 const hasShip = (v) => (Number(v) || 0) > SHIP_EPS
+// autoBuyTag 根据历史买进记录推荐运费标签。
 const autoBuyTag = (v) => (hasShip(v) ? '到付' : '包邮')
+// autoSellTag 根据历史卖单记录推荐运费标签。
 const autoSellTag = (v) => (hasShip(v) ? '卖家承担' : '买家承担')
 // 载入已有记录时不要覆盖用户当初存下的标签
 let hydrating = false
@@ -233,11 +242,13 @@ const purchaseCandidates = computed(() => {
   // 已选的置顶
   return [...list].sort((a, b) => (selectedPurchases.value.includes(b.id) ? 1 : 0) - (selectedPurchases.value.includes(a.id) ? 1 : 0)).slice(0, 30)
 })
+// togglePurchase 显示或隐藏买进侧字段。
 function togglePurchase(id) {
   const i = selectedPurchases.value.indexOf(id)
   if (i >= 0) selectedPurchases.value.splice(i, 1)
   else selectedPurchases.value.push(id)
 }
+// autoSelectSimilar 在输入商品名后预选高置信度的关联买进单。
 function autoSelectSimilar() {
   const nk = normProductLocal(form.product)
   let n = 0
@@ -285,6 +296,7 @@ const customSell = ref(false)
 const newTag = ref('')
 const tagScope = ref('')  // buy | sell
 
+// loadTags 读取全局运费标签候选项。
 async function loadTags() {
   try { tags.value = await api.getTags() } catch (e) { /* ignore */ }
 }
@@ -294,6 +306,7 @@ const purchaseLoading = ref(false)
 const purchaseError = ref('')
 const groupsMetaError = ref('')
 const linkboxError = computed(() => purchaseError.value || groupsMetaError.value)
+// loadPurchases 读取可关联的未售买进单。
 async function loadPurchases() {
   purchaseLoading.value = true; purchaseError.value = ''
   try { purchasePool.value = (await api.purchases()).items || [] }
@@ -303,6 +316,7 @@ async function loadPurchases() {
 // 已完结联单里的买单 id 集合：创建卖单时这些买单不可再被选入，
 // 避免把新卖单追加到“已完结”的联单里（即“选择联单”处隐藏已完结联单）。
 const settledItemIds = ref(new Set())
+// loadGroupsMeta 读取联单标题和成员，用于编辑时保留现有归属。
 async function loadGroupsMeta() {
   groupsMetaError.value = ''
   try {
@@ -318,11 +332,15 @@ async function loadGroupsMeta() {
     groupsMetaError.value = '完结联单状态加载失败'
   }
 }
+// retryLinkbox 在关联候选加载失败后重新发起请求。
 function retryLinkbox() { loadPurchases(); loadGroupsMeta() }
+// isSettledBuy 判断买进单是否已经结算或不再适合关联。
 const isSettledBuy = (id) => settledItemIds.value.has(id)
+// normProductLocal 将商品名规范化为后端相同的匹配键。
 function normProductLocal(s) {
   return String(s || '').toLowerCase().replace(/[\s，,。、:：\-_/()（）]/g, '')
 }
+// loadEngine 读取当前识别引擎和本地 OCR 可用状态。
 async function loadEngine() {
   try { engine.value = (await api.getSettings()).ocr_engine || 'local' } catch (e) { /* 默认本地 */ }
 }
@@ -343,6 +361,7 @@ watch(form, () => {
   writeDraft(form)
 }, { deep: true })
 
+// refreshDraftHint 检查本地草稿并更新恢复提示。
 function refreshDraftHint() {
   const at = draftSavedAt.value
   if (!at) { draftHint.value = ''; return }
@@ -392,12 +411,14 @@ async function discardDraft() {
   errMsg.value = ''
   clearDraft()
 }
+// sendFeedback 提交识别结果修正样本供后续优化。
 async function sendFeedback(correct) {
   try {
     await api.ocrFeedback({ record_id: props.record?.id || 0, correct, note: form.product })
     feedbackMsg.value = correct ? '已记录，谢谢反馈' : '已记录，请手动核对字段'
   } catch (e) { feedbackMsg.value = '反馈提交失败' }
 }
+// onAttachment 选择记录图片并启动预览或其他后续处理。
 async function onAttachment(e) {
   const f = e.target.files?.[0]
   if (!f || !isEdit.value) return
@@ -423,6 +444,7 @@ onUnmounted(() => {
   // 下次识别会按需重新初始化，不会影响已填入的识别结果。
   releaseOCR()
 })
+// onModalKey 处理录入浮层内的快捷键和焦点循环。
 function onModalKey(e) {
   if (e.key !== 'Tab' || !maskEl.value) return
   const root = maskEl.value
@@ -495,14 +517,17 @@ watch(() => props.record, (r) => {
   }
 }, { immediate: true })
 
+// onFile 从文件选择器接收图片并交给附件处理流程。
 function onFile(e) {
   const f = e.target.files?.[0]
   if (f) setFile(f)
 }
+// onDrop 接收拖放到录入浮层的图片文件。
 function onDrop(e) {
   const f = e.dataTransfer.files?.[0]
   if (f) setFile(f)
 }
+// setFile 预览并保存待上传或待识别图片文件。
 function setFile(f) {
   if (!f.type.startsWith('image/')) { recMsg.value = '请选择图片文件'; recState.value = 'error'; return }
   file.value = f
@@ -512,6 +537,7 @@ function setFile(f) {
   resetFormForNewImage()
   doRecognize()
 }
+// clearFile 移除当前待上传图片并回收预览对象 URL。
 function clearFile() {
   file.value = null
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
@@ -534,6 +560,7 @@ function clearRecognizedFields() {
   form.sell_time = ''
 }
 
+// fillFields 将 OCR 或文本解析结果合并到可编辑字段。
 function fillFields(d) {
   const side = d.side === 'buy' ? 'buy' : 'sell'
   entrySide.value = side
@@ -583,6 +610,7 @@ function clearMatch() {
   form.unit_cost = 0
 }
 
+// applyMatch 应用选中的买进单并带出成本、数量和运费。
 function applyMatch(parent) {
   matchedParent.value = parent
   form.parent_id = parent.id
@@ -591,6 +619,7 @@ function applyMatch(parent) {
   mergedHint.value = `已关联买进单「${parent.product}」（卖家 ${parent.buy_counterparty || '—'}，买进价 ${fmtMoneyPlain(parent.buy_price)}，已挂 ${parent.child_count || 0} 笔）`
 }
 
+// runMatch 查询与当前商品名相似的可关联买进单。
 async function runMatch() {
   if (entrySide.value !== 'sell' || !allowMerge.value || !form.product.trim()) {
     clearMatch()
@@ -632,16 +661,19 @@ async function runMatch() {
   }
 }
 
+// chooseCandidate 选择指定相似买进单作为关联目标。
 function chooseCandidate(id) {
   const p = matchCandidates.value.find(c => c.id === id)
   if (p) applyMatch(p)
   showMatchPicker.value = false
 }
+// skipMatch 放弃自动匹配并保留为独立卖单。
 function skipMatch() {
   clearMatch()
   mergedHint.value = '未关联买进单，本单作为独立卖出记录保存'
 }
 
+// doRecognize 上传图片并解析商品、买卖金额和订单字段。
 async function doRecognize(forceEngine) {
   if (!file.value) return
   const eng = forceEngine || engine.value
@@ -695,6 +727,7 @@ async function doRecognize(forceEngine) {
   }
 }
 
+// switchEngineAndRetry 切换识别引擎后重新处理当前图片。
 async function switchEngineAndRetry() {
   const next = engine.value === 'local' ? 'vision' : 'local'
   await doRecognize(next)
@@ -721,6 +754,7 @@ function switchEntrySide(side) {
   entrySide.value = side
 }
 
+// autoNet 在缺少到手价时按成交价与已知费用估算到手金额。
 function autoNet() {
   form.sell_net = Math.max(0, Math.round(((Number(form.sell_price) || 0) - (Number(form.sell_fee) || 0) - (Number(form.sell_wuyou_fee) || 0)) * 100) / 100)
 }
@@ -744,6 +778,7 @@ function onTagSelect(scope, ev) {
     }
   }
 }
+// saveNewTag 创建运费标签并选中新标签。
 async function saveNewTag() {
   const name = newTag.value.trim()
   if (!name) return
@@ -766,12 +801,14 @@ async function saveNewTag() {
 // 字段级校验：逐字段标红并给出文案，避免只在底部汇总一个错误
 const errors = ref({})
 const collapsed = reactive({ buy: false, sell: false })
+// clearErr 清除录入浮层当前的错误提示。
 function clearErr(k) {
   if (!errors.value[k]) return
   const next = { ...errors.value }
   delete next[k]
   errors.value = next
 }
+// validate 校验记录必填项、金额关系和关联状态后返回可提交数据。
 function validate() {
   const e = {}
   if (!form.product.trim()) e.product = '请填写商品名称（用于同名自动配对）'
@@ -822,6 +859,7 @@ const profit = computed(() => {
 const holding = computed(() => (Number(form.buy_price) || 0) + (Number(form.buy_shipping) || 0))
 
 const justSaved = ref(false)
+// save 保存当前编辑内容并处理失败状态。
 async function save() {
   errMsg.value = ''
   if (saving.value || justSaved.value) return
@@ -950,12 +988,14 @@ const panelEl = ref(null)
 const bodyEl = ref(null)
 let dragY = null
 let dragTop = 0
+// onHeadDown 记录拖动表头的起始位置和初始列宽。
 function onHeadDown(e) {
   if (window.innerWidth > 600) return
   if (!bodyEl.value || bodyEl.value.scrollTop > 0) return
   dragY = e.touches[0].clientY
   dragTop = 0
 }
+// onHeadMove 按水平拖动距离调整当前表格列宽。
 function onHeadMove(e) {
   if (dragY == null) return
   const d = e.touches[0].clientY - dragY
@@ -964,6 +1004,7 @@ function onHeadMove(e) {
   dragTop = Math.min(160, d * 0.55)
   if (panelEl.value) panelEl.value.style.transform = `translateY(${dragTop}px)`
 }
+// onHeadEnd 结束列宽拖动并清理全局监听。
 function onHeadEnd() {
   if (dragY == null) return
   // 与确认框 / 回收站统一：跟手位移 > 64px（约手指下拉 116px）即关闭

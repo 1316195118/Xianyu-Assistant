@@ -22,6 +22,7 @@ const VersionPanel = defineAsyncComponent(settingsPanelLoaders.version)
 const ShopManage = defineAsyncComponent(settingsPanelLoaders.shop)
 const GoofishSync = defineAsyncComponent(settingsPanelLoaders.goofish)
 const AlipayImport = defineAsyncComponent(settingsPanelLoaders.alipay)
+// preloadPanel 在设置页空闲时预取可能打开的浮层组件。
 function preloadPanel(name) {
   settingsPanelLoaders[name]?.().catch(() => {})
 }
@@ -37,12 +38,14 @@ const canManageGlobals = computed(() => globalSession.value)
 // 一键添加到桌面：App.vue 通过 window.__xyInstall 暴露 beforeinstallprompt 能力，
 // 避免把不可序列化的事件对象跨组件传递。
 const installState = ref({ available: false, installed: false })
+// syncInstallState 同步浏览器安装提示状态与已安装显示。
 function syncInstallState() {
   if (typeof window === 'undefined') return
   installState.value = window.__xyInstall
     ? { available: !!window.__xyInstall.available, installed: !!window.__xyInstall.installed }
     : { available: false, installed: false }
 }
+// installApp 调用浏览器 PWA 安装流程。
 function installApp() {
   syncInstallState()
   const api = typeof window !== 'undefined' ? window.__xyInstall : null
@@ -77,6 +80,7 @@ onUnmounted(() => {
   clearInterval(installTimer)
 })
 
+// openFocusedPanel 根据设置页定位参数打开对应管理面板。
 function openFocusedPanel() {
   if (props.focusPanel === 'goofish') {
     preloadPanel('goofish')
@@ -106,6 +110,7 @@ const themeLabel = computed(() => ({ system: '跟随系统', light: '浅色', da
 const sysReduce = ref(false)
 let motionMq = null
 let motionHandler = null
+// readSysReduce 读取系统“减少动态效果”偏好。
 function readSysReduce() { sysReduce.value = !!(motionMq && motionMq.matches) }
 onMounted(() => {
   if (typeof window === 'undefined' || !window.matchMedia) return
@@ -146,6 +151,7 @@ function pickTheme(v, e) {
     )
   }).catch(() => {})
 }
+// pickMotion 切换动效强度并立即应用主题偏好。
 function pickMotion(v) {
   const before = motionEffective.value
   motionMode.value = v
@@ -174,6 +180,7 @@ const canSaveTarget = computed(() => !targetSaving.value && !targetLoading.value
   !!targetMonth.value && targetLoadedMonth.value === targetMonth.value &&
   typeof targetValue.value === 'number' && Number.isFinite(targetValue.value) && targetValue.value >= 0)
 let targetSeq = 0
+// loadTarget 读取指定月份的利润目标。
 async function loadTarget() {
   const seq = ++targetSeq
   const month = targetMonth.value
@@ -192,6 +199,7 @@ async function loadTarget() {
     if (seq === targetSeq) targetLoading.value = false
   }
 }
+// saveTarget 校验并保存月度利润目标。
 async function saveTarget() {
   if (!canSaveTarget.value) return
   const month = targetMonth.value
@@ -251,15 +259,18 @@ const originPreview = computed(() => {
 })
 // 内网 / 回环地址分享出去朋友是打不开的，提前讲清楚，别等对方点开空白才发现
 const originIsPrivate = computed(() => /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(originForm.value.trim()))
+// openOrigin 展开对外访问地址配置区域。
 function openOrigin() {
   originForm.value = meta.value.site_origin || ''
   originMsg.value = null
   originOpen.value = true
 }
+// useCurrentOrigin 使用当前浏览器地址推导并填入站点 origin。
 function useCurrentOrigin() {
   originForm.value = currentOrigin.value
   originMsg.value = null
 }
+// saveOrigin 校验并保存分享链接使用的对外访问地址。
 async function saveOrigin() {
   if (originSaving.value) return
   originSaving.value = true
@@ -307,6 +318,7 @@ const readonlyOpen = ref(false)  // 只读账号二级窗口
 const targetOpen = ref(false)    // 月度利润目标二级窗口
 watch(targetOpen, (open) => { if (open && !targetSaving.value) loadTarget() })
 
+// saveReadonly 设置或修改只读访问密码。
 async function saveReadonly() {
   // 管理密码是只读账号的前提：没有它，系统本来就不拦人，只读限制没有意义。
   if (!auth.value.enabled) {
@@ -327,6 +339,7 @@ async function saveReadonly() {
     emit('notify', '只读密码已设置')
   } catch (e) { emit('notify', '设置失败：' + e.message, true) }
 }
+// clearReadonly 关闭只读密码并撤销只读访问入口。
 async function clearReadonly() {
   try {
     await api.saveSettings({ clear_readonly_password: true })
@@ -334,6 +347,7 @@ async function clearReadonly() {
     emit('notify', '只读密码已清除')
   } catch (e) { emit('notify', '清除失败：' + e.message, true) }
 }
+// verifyBackupNow 校验最新完整备份包并显示数据库与附件数量。
 async function verifyBackupNow() {
   if (verifyBusy.value) return
   verifyBusy.value = true
@@ -351,12 +365,14 @@ async function verifyBackupNow() {
   } finally { verifyBusy.value = false }
 }
 
+// loadAuth 读取当前管理员与只读账号状态。
 async function loadAuth() {
   try {
     const s = await api.authStatus()
     auth.value = { enabled: !!s.global, has_session: !!s.has_session, global_session: !!s.global_session }
   } catch (e) { /* ignore */ }
 }
+// loadBackups 读取备份配置和备份文件列表。
 async function loadBackups() {
   backupError.value = ''
   try { backup.value = await api.getBackups() }
@@ -375,6 +391,7 @@ const presets = [
   { name: '本地 Ollama', base: 'http://localhost:11434/v1', model: 'qwen2.5vl' }
 ]
 
+// load 加载当前视图所需的数据并更新页面状态。
 async function load() {
   loading.value = true
   try {
@@ -389,6 +406,7 @@ async function load() {
     msg.value = { text: '读取配置失败：' + e.message, ok: false }
   } finally { loading.value = false }
 }
+// loadLicenses 读取第三方依赖许可证索引。
 async function loadLicenses() {
   try { licenses.value = await api.getLicenses() } catch (e) { /* ignore */ }
 }
@@ -416,6 +434,7 @@ watch(() => props.refreshKey, () => {
 // 否则页面说「4 位就行」、提交却被后端打回来，用户只会觉得按钮坏了。
 const MIN_ADMIN_PWD = 8
 const MIN_READONLY_PWD = 4
+// savePassword 校验长度后设置或修改全局管理密码。
 async function savePassword() {
   pwdMsg.value = null
   if (!pwdForm.password) { pwdMsg.value = { text: '请输入新密码', ok: false }; return }
@@ -434,6 +453,7 @@ async function savePassword() {
     pwdMsg.value = { text: '保存失败：' + e.message, ok: false }
   } finally { pwdBusy.value = false }
 }
+// disablePassword 关闭全局管理密码并提示只读入口同步失效。
 async function disablePassword() {
   const ok = await confirm({
     title: '关闭访问密码？',
@@ -470,6 +490,7 @@ async function saveBackupConfig() {
     backupMsg.value = { text: '保存失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
 }
+// runBackupNow 立即创建完整备份并刷新备份列表。
 async function runBackupNow() {
   backupBusy.value = true; backupMsg.value = null
   try {
@@ -480,6 +501,7 @@ async function runBackupNow() {
     backupMsg.value = { text: '备份失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
 }
+// restoreBackup 二次确认后恢复指定备份并重新加载页面。
 async function restoreBackup(file) {
   const ok = await confirm({
     title: '用这份备份覆盖当前数据？',
@@ -497,6 +519,7 @@ async function restoreBackup(file) {
     backupMsg.value = { text: '恢复失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
 }
+// deleteBackup 确认后删除指定备份并保留撤销入口。
 async function deleteBackup(name) {
   const ok = await confirm({
     title: '删除备份文件？',
@@ -515,6 +538,7 @@ async function deleteBackup(name) {
     }))
   } catch (e) { backupMsg.value = { text: '删除失败：' + e.message, ok: false } }
 }
+// fmtSize 将字节数格式化为便于阅读的 KB、MB 或 GB。
 function fmtSize(n) {
   if (n < 1024) return n + ' B'
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
@@ -553,8 +577,10 @@ function doExportExcel() {
     setTimeout(() => { excelBusy.value = false }, 600)
   })
 }
+// pickFile 打开 JSON 备份导入文件选择器。
 function pickFile() { if (!importBusy.value) fileInput.value?.click() }
 
+// submitImport 确认导入模式后提交解析结果并刷新页面数据。
 async function submitImport(mode, parsed, format, shop) {
   const replacing = mode === 'replace'
   const detail = replacing
@@ -587,6 +613,7 @@ async function submitImport(mode, parsed, format, shop) {
   emit('refresh')
 }
 
+// importShop 返回本次导入要写入的店铺编号。
 function importShop() {
   return { id: activeId.value, name: activeShop.value?.name || '当前店铺' }
 }
@@ -632,6 +659,7 @@ const CSV_COLS = {
   '无忧卖服务费': 'sell_wuyou_fee', 'sell_wuyou_fee': 'sell_wuyou_fee',
   '备注': 'note', 'note': 'note', '件数': 'quantity', 'quantity': 'quantity'
 }
+// parseCsv 解析支持引号和换行的 CSV 文本。
 function parseCsv(text) {
   const rows = []
   for (const line of text.replace(/\r/g, '').split('\n')) {
@@ -648,7 +676,9 @@ function parseCsv(text) {
   }
   return rows
 }
+// pickCsv 打开 CSV 明细导入文件选择器。
 function pickCsv() { if (!importBusy.value) csvInput.value?.click() }
+// onCsvFile 解析 CSV 表头、构造记录并进入导入预览。
 async function onCsvFile(e) {
   const f = e.target.files?.[0]
   e.target.value = ''
@@ -689,6 +719,7 @@ async function onCsvFile(e) {
   } finally { importBusy.value = false }
 }
 
+// onImportFile 读取 JSON 备份、校验订单号并进入导入确认。
 async function onImportFile(e) {
   const f = e.target.files?.[0]
   e.target.value = ''
@@ -720,6 +751,7 @@ async function onImportFile(e) {
   } finally { importBusy.value = false }
 }
 
+// selectEngine 切换本地 OCR 与视觉模型识别引擎。
 async function selectEngine(v) {
   engine.value = v
   advancedOpen.value = v === 'vision'
@@ -733,12 +765,14 @@ async function selectEngine(v) {
   }
 }
 
+// applyPreset 将视觉模型服务商预设填入识别配置。
 function applyPreset(p) {
   form.ocr_api_base = p.base
   form.ocr_model = p.model
   msg.value = { text: `已填入 ${p.name} 预设，请补上 API Key 后保存`, ok: true }
 }
 
+// save 保存当前编辑内容并处理失败状态。
 async function save() {
   saving.value = true; msg.value = null
   try {
@@ -758,6 +792,7 @@ async function save() {
   } finally { saving.value = false }
 }
 
+// clearKey 确认后清除已保存的视觉模型 API 密钥。
 async function clearKey() {
   const ok = await confirm({
     title: '清除 API Key？',
@@ -780,6 +815,7 @@ async function clearKey() {
   } catch (e) { msg.value = { text: '操作失败：' + e.message, ok: false } }
 }
 
+// test 保存当前识别配置并验证端点、密钥和模型连通性。
 async function test() {
   testing.value = true; msg.value = null
   if (form.ocr_api_key.trim()) {
@@ -796,7 +832,7 @@ async function test() {
     }
   }
   try {
-    const r = await api.testSettings()
+    const r = await api.verifySettings()
     msg.value = { text: r.message || '连接正常', ok: true }
   } catch (e) {
     msg.value = { text: e.message, ok: false }

@@ -87,8 +87,11 @@ func TestBackupZipAndRestore(t *testing.T) {
 		t.Fatalf("备份对账失败：%d %s", w.Code, w.Body.String())
 	}
 
-	// 非法文件名必须拦下（目录穿越）
-	for _, bad := range []string{"../xianyu.db", "xianyu-../x.zip", "other.zip"} {
+	// 非法文件名必须拦下（目录穿越与控制字符注入）
+	for _, bad := range []string{
+		"../xianyu.db", "xianyu-../x.zip", "other.zip",
+		"xianyu-2026\nWARN fake.zip", "xianyu-\x00.zip",
+	} {
 		if validBackupName(bad) {
 			t.Fatalf("非法备份名被放行: %q", bad)
 		}
@@ -121,5 +124,18 @@ func TestRestoreRejectsBrokenBackup(t *testing.T) {
 	var n int
 	if err := db.QueryRow("SELECT COUNT(*) FROM items").Scan(&n); err != nil {
 		t.Fatalf("拒绝恢复后数据库不可用：%v", err)
+	}
+}
+
+// TestRestoreZipSizeLimit 验证恢复包不会因声明超大或累计超限而耗尽磁盘。
+func TestRestoreZipSizeLimit(t *testing.T) {
+	if restoreEntryFits(uint64(maxRestoreEntryBytes+1), 0) {
+		t.Fatal("单个超大条目应被拒绝")
+	}
+	if restoreEntryFits(uint64(maxRestoreTotalBytes), 1) {
+		t.Fatal("累计超大备份应被拒绝")
+	}
+	if !restoreEntryFits(1024, 0) {
+		t.Fatal("正常大小的备份条目应放行")
 	}
 }

@@ -33,6 +33,7 @@ const (
 	thumbQuality  = 82
 )
 
+// thumbsDir 返回附件缓存下的缩略图目录。
 func thumbsDir() string { return filepath.Join(attachmentsDir(), ".thumbs") }
 
 // thumbFileFor 缩略图文件名：<原文件名去扩展名>_w<宽>.jpg
@@ -41,6 +42,7 @@ func thumbFileFor(name string, w int) string {
 	return fmt.Sprintf("%s_w%d.jpg", base, w)
 }
 
+// clampThumbW 将请求宽度归一化为允许的缩略图尺寸。
 func clampThumbW(w int) int {
 	if w <= 0 {
 		return thumbDefaultW
@@ -56,7 +58,7 @@ func clampThumbW(w int) int {
 
 // decodeImage 解常见格式；不支持的返回 nil（调用方回落原图）。
 func decodeImage(path string) image.Image {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path 由受控附件名派生，最终仍位于附件目录及缩略图缓存内。
 	if err != nil {
 		return nil
 	}
@@ -138,16 +140,24 @@ func scaleArea(src image.Image, dstW int) *image.RGBA {
 			}
 			o := y*dst.Stride + x*4
 			if sa > 0 {
-				dst.Pix[o] = uint8(sr / sa)
-				dst.Pix[o+1] = uint8(sg / sa)
-				dst.Pix[o+2] = uint8(sb / sa)
-				dst.Pix[o+3] = uint8(sa / n)
+				dst.Pix[o] = clampByte(sr / sa)
+				dst.Pix[o+1] = clampByte(sg / sa)
+				dst.Pix[o+2] = clampByte(sb / sa)
+				dst.Pix[o+3] = clampByte(sa / n)
 			} else {
 				dst.Pix[o+3] = 0
 			}
 		}
 	}
 	return dst
+}
+
+// clampByte 将像素通道值限制在 8 位范围内，避免异常图像数据造成窄化溢出。
+func clampByte(v uint32) uint8 {
+	if v > 255 {
+		return 255
+	}
+	return uint8(v)
 }
 
 // ensureThumb 返回缩略图路径；格式不支持或解码失败时返回空串。
@@ -180,12 +190,12 @@ func ensureThumb(name string, w int) string {
 		markThumbFail(out)
 		return ""
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return ""
 	}
 	// 先写临时文件再原子改名：并发请求不会读到写了一半的 jpg
 	tmp := out + "." + strconv.Itoa(os.Getpid()) + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0644); err != nil {
+	if err := os.WriteFile(tmp, buf.Bytes(), 0600); err != nil {
 		return ""
 	}
 	if err := os.Rename(tmp, out); err != nil {
@@ -195,9 +205,10 @@ func ensureThumb(name string, w int) string {
 	return out
 }
 
+// markThumbFail 写入失败标记，避免同一张坏图被反复解码。
 func markThumbFail(out string) {
-	if err := os.MkdirAll(thumbsDir(), 0755); err == nil {
-		_ = os.WriteFile(out+".fail", nil, 0644)
+	if err := os.MkdirAll(thumbsDir(), 0700); err == nil {
+		_ = os.WriteFile(out+".fail", nil, 0600)
 	}
 }
 

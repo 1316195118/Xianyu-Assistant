@@ -36,6 +36,7 @@ var apiReadCache = &readResponseCache{
 	max:     256,
 }
 
+// get 读取未过期的响应缓存条目。
 func (c *readResponseCache) get(key string, now time.Time) (cachedResponse, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -51,12 +52,14 @@ func (c *readResponseCache) get(key string, now time.Time) (cachedResponse, bool
 	return entry, true
 }
 
+// put 加锁写入缓存，并在超过容量时清理过期项。
 func (c *readResponseCache) put(key string, entry cachedResponse) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.putLocked(key, entry)
 }
 
+// putLocked 在调用方已持锁时写入缓存条目。
 func (c *readResponseCache) putLocked(key string, entry cachedResponse) {
 	if len(c.entries) >= c.max {
 		now := time.Now()
@@ -80,6 +83,7 @@ func (c *readResponseCache) putLocked(key string, entry cachedResponse) {
 	c.entries[key] = entry
 }
 
+// clearAll 清空所有只读响应缓存，确保写操作后立即读到新数据。
 func (c *readResponseCache) clearAll() {
 	c.mu.Lock()
 	c.entries = make(map[string]cachedResponse)
@@ -93,20 +97,24 @@ type responseCapture struct {
 	status int
 }
 
+// newResponseCapture 创建可在返回客户端前截获响应头和响应体的写入器。
 func newResponseCapture() *responseCapture {
 	return &responseCapture{header: make(http.Header), status: http.StatusOK}
 }
 
+// Header 返回捕获的响应头，供底层处理器设置内容类型和校验字段。
 func (w *responseCapture) Header() http.Header {
 	return w.header
 }
 
+// WriteHeader 记录响应状态码，供缓存层决定是否保存结果。
 func (w *responseCapture) WriteHeader(code int) {
 	if w.status == http.StatusOK && w.body.Len() == 0 {
 		w.status = code
 	}
 }
 
+// Write 缓存响应体并透传给客户端。
 func (w *responseCapture) Write(p []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
@@ -114,6 +122,7 @@ func (w *responseCapture) Write(p []byte) (int, error) {
 	return w.body.Write(p)
 }
 
+// cachedGET 为只读 GET 请求增加短时内存缓存和并发请求合并。
 func cachedGET(ttl time.Duration, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Cache-Control") == "no-cache" {
@@ -194,6 +203,7 @@ func cachedGET(ttl time.Duration, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// copyHeaders 将缓存的响应头复制到实际响应。
 func copyHeaders(dst, src http.Header) {
 	for k, values := range src {
 		if strings.EqualFold(k, "Content-Length") {

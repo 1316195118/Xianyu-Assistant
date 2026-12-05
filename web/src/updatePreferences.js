@@ -6,6 +6,7 @@ let memoryEnabled = false
 let memoryLastCheck = ''
 let memoryNotifiedRelease = ''
 
+// read 读取并返回已持久化的配置值。
 function read(key, fallback = '') {
   try {
     return localStorage.getItem(key) || fallback
@@ -14,6 +15,7 @@ function read(key, fallback = '') {
   }
 }
 
+// write 将配置值写入持久化存储。
 function write(key, value) {
   try {
     localStorage.setItem(key, value)
@@ -26,19 +28,22 @@ function localDay(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
+// dailyUpdateCheckEnabled 读取每日检查开关，存储不可用时用内存值。
 export function dailyUpdateCheckEnabled() {
   return read(DAILY_ENABLED_KEY) === '1' || memoryEnabled
 }
 
+// setDailyUpdateCheckEnabled 保存每日检查开关。
 export function setDailyUpdateCheckEnabled(enabled) {
   memoryEnabled = !!enabled
   write(DAILY_ENABLED_KEY, enabled ? '1' : '0')
 }
 
-export function lastDailyUpdateCheck() {
+function lastDailyUpdateCheck() {
   return read(LAST_CHECK_KEY, memoryLastCheck)
 }
 
+// dailyUpdateCheckedToday 判断今天是否已经检查过版本。
 export function dailyUpdateCheckedToday() {
   const value = lastDailyUpdateCheck()
   if (!value) return false
@@ -46,6 +51,7 @@ export function dailyUpdateCheckedToday() {
   return Number.isFinite(date.getTime()) && localDay(date) === localDay()
 }
 
+// markDailyUpdateChecked 记录本次检查时间。
 export function markDailyUpdateChecked() {
   memoryLastCheck = new Date().toISOString()
   write(LAST_CHECK_KEY, memoryLastCheck)
@@ -60,6 +66,7 @@ export function claimDailyUpdateCheck() {
   return lastDailyUpdateCheck() === stamp
 }
 
+// dailyUpdateCheckHint 生成「上次检查 …」的说明文字。
 export function dailyUpdateCheckHint() {
   const value = lastDailyUpdateCheck()
   if (!value) return '尚未检查'
@@ -73,17 +80,20 @@ export function dailyUpdateCheckHint() {
   })}`
 }
 
+// releaseToken 组合仓库和版本号，用作本次 Release 通知的唯一标识。
 function releaseToken(result) {
   const version = String(result?.latest || '').trim()
   if (!version) return ''
   return `${String(result?.repo || 'default').trim()}@${version}`
 }
 
+// updateReleaseNotified 判断当前 Release 是否已经提醒过用户。
 export function updateReleaseNotified(result) {
   const token = releaseToken(result)
   return !!token && (read(NOTIFIED_RELEASE_KEY, memoryNotifiedRelease) === token)
 }
 
+// markUpdateReleaseNotified 记录当前 Release 已提醒，避免重复通知。
 export function markUpdateReleaseNotified(result) {
   const token = releaseToken(result)
   if (!token) return

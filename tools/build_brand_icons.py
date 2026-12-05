@@ -15,6 +15,7 @@ PUBLIC = ROOT / "web" / "public"
 SOURCE = PUBLIC / "icon-512.png"
 
 
+# main 运行当前组件或脚本的主流程。
 def main() -> None:
     if not SOURCE.is_file():
         raise SystemExit(f"缺少 512px 品牌母图：{SOURCE}")

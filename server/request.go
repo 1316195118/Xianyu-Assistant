@@ -119,11 +119,13 @@ func trustedProxyCIDRs() []*net.IPNet {
 	return trustedProxyNets
 }
 
+// resetTrustedProxyCacheForTest 重置可信代理配置缓存，供测试隔离状态。
 func resetTrustedProxyCacheForTest() {
 	trustedProxyNets = nil
 	trustedProxyOnce = sync.Once{}
 }
 
+// isTrustedProxy 判断来源地址是否落在可信反向代理网段内。
 func isTrustedProxy(ip net.IP) bool {
 	if ip == nil {
 		return false

@@ -17,7 +17,9 @@ const mask = maskCloser(() => { if (!applying.value) close() })
 const panelEl = ref(null)
 let lastFocus = null
 
+// close 关闭当前浮层或对话框。
 function close() { emit('close') }
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'Escape' && !applying.value) { e.preventDefault(); e.stopPropagation(); close() }
 }
@@ -89,6 +91,7 @@ function fmtBytes(n) {
 
 let progressTimer = null
 let pollBusy = false
+// poll 轮询远程任务状态直到结束或超时。
 async function poll() {
   if (pollBusy) return
   pollBusy = true
@@ -98,9 +101,12 @@ async function poll() {
   } catch (e) { /* 服务重启期间短暂断开是正常的 */ }
   finally { pollBusy = false }
 }
+// startPolling 先拉一次进度，再按 650ms 轮询。
 function startPolling() { stopPolling(); poll(); progressTimer = setInterval(poll, 650) }
+// stopPolling 停止进度轮询并清掉定时器。
 function stopPolling() { if (progressTimer) { clearInterval(progressTimer); progressTimer = null } }
 
+// waitNewVersion 等待服务恢复并确认跑起指定版本，最多 90 秒。
 async function waitNewVersion(expect) {
   const end = Date.now() + 90000
   while (Date.now() < end) {
@@ -121,6 +127,7 @@ async function waitNewVersion(expect) {
   return false
 }
 
+// doApply 触发更新、打开进度并把焦点移进面板。
 async function doApply() {
   if (applying.value || !target.value) return
   applying.value = true

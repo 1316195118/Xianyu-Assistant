@@ -44,6 +44,7 @@ const (
 	maxLenTag          = 50
 )
 
+// clampRunes 按字符（不是字节）截断，避免切掉半个汉字。
 func clampRunes(s string, max int) string {
 	if max <= 0 || s == "" {
 		return s

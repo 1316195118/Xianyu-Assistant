@@ -18,6 +18,7 @@ let lastFocus = null
 // 让 Vue Transition 的退场动画能完整接管（否则内联样式会压过 leave-to）。
 let dragY = null
 let dragTop = 0
+// onHeadDown 记录移动端从标题区开始的关闭手势起点。
 function onHeadDown(e) {
   if (window.innerWidth > 600) return
   const el = panelEl.value
@@ -28,6 +29,7 @@ function onHeadDown(e) {
   dragY = y
   dragTop = 0
 }
+// onHeadMove 根据下拉距离移动确认面板，并限制最大位移。
 function onHeadMove(e) {
   if (dragY == null) return
   const d = e.touches[0].clientY - dragY
@@ -36,6 +38,7 @@ function onHeadMove(e) {
   dragTop = Math.min(160, d * 0.55)
   if (panelEl.value) panelEl.value.style.transform = `translateY(${dragTop}px)`
 }
+// onHeadEnd 根据下拉距离关闭面板，否则回弹到原位。
 function onHeadEnd() {
   if (dragY == null) return
   // 与录单抽屉 / 回收站统一：跟手位移 > 64px（约手指下拉 116px）即关闭
@@ -69,9 +72,12 @@ watch(() => item.value?.id, async (id) => {
   el?.focus?.()
 })
 
+// cancel 取消当前操作并关闭交互状态。
 function cancel() { if (item.value) settleConfirm(item.value.id, false) }
+// ok 确认当前对话框并返回成功结果。
 function ok() { if (item.value) settleConfirm(item.value.id, true) }
 
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (!item.value) return
   if (e.key === 'Escape') {

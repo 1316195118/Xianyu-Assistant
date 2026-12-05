@@ -31,11 +31,13 @@ watch(filtered, () => {
   if (active.value >= filtered.value.length) active.value = 0
 })
 
+// move 移动键盘焦点到相邻选项。
 function move(d) {
   const n = filtered.value.length
   if (!n) return
   active.value = (active.value + d + n) % n
 }
+// choose 确认当前选中项并关闭选择器。
 function choose(i) {
   const c = filtered.value[i]
   if (!c) return
@@ -45,6 +47,7 @@ function choose(i) {
   // 200ms 的遮罩却还盖在新页面上面，看起来像点击后卡了一下。
   runTimer = setTimeout(() => emit('run', c), 24)
 }
+// onKey 处理键盘交互并执行对应动作。
 function onKey(e) {
   if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }

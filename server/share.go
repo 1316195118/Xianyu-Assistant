@@ -27,6 +27,7 @@ import (
 // 分享链接默认有效期。到期后页面返回 410，用户可在界面上重新生成。
 const shareLinkTTL = 7 * 24 * time.Hour
 
+// createShareTable 创建公开联单分享令牌及其有效期配置表。
 func createShareTable() error {
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS share_links (
@@ -61,6 +62,7 @@ func newShareToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// validShareToken 校验分享令牌的长度与字符集，挡住路径注入。
 func validShareToken(t string) bool {
 	if len(t) < 20 || len(t) > 64 {
 		return false
@@ -398,6 +400,7 @@ func shareGone(w http.ResponseWriter, title, desc string) {
 		html.EscapeString(title), shareCSS, html.EscapeString(title), html.EscapeString(desc))
 }
 
+// money 把金额格式化成带千分位的两位小数字符串。
 func money(v float64) string {
 	neg := v < 0
 	if neg {
@@ -441,6 +444,7 @@ func profitRateText(sales, profit float64) string {
 	return strconv.FormatFloat(math.Round(profit/sales*1000)/10, 'f', 1, 64) + "%"
 }
 
+// writeShareHTML 生成分享页：先汇总合计，再逐条渲染明细行。
 func writeShareHTML(w http.ResponseWriter, countLabel, emptyText string, rows []shareRow, expiresAt string) {
 	var totalSales, totalGoods, totalFee, totalShip, totalNet, totalProfit float64
 	var items strings.Builder

@@ -20,6 +20,7 @@ function reducedMotion() {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+// animate 播放对应状态或数据。
 function animate(to, first) {
   if (reducedMotion()) {
     cancelAnimationFrame(raf)

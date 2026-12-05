@@ -9,11 +9,11 @@ import { currentShopId } from './shopId'
 
 export const online = ref(0)      // 当前在线客户端数
 export const connected = ref(false)
-export const revision = ref(0)    // 服务端数据版本，单调递增
 
 let es = null
 const listeners = new Set()
 
+// onRealtime 订阅实时事件，返回取消订阅的函数。
 export function onRealtime(fn) {
   listeners.add(fn)
   return () => listeners.delete(fn)
@@ -27,7 +27,6 @@ function emit(ev) {
 
 function applyMeta(d) {
   if (typeof d?.online === 'number') online.value = d.online
-  if (typeof d?.rev === 'number') revision.value = d.rev
 }
 
 /**
@@ -70,6 +69,7 @@ export function connectRealtime() {
   es.addEventListener('error', () => { connected.value = false })
 }
 
+// disconnectRealtime 主动断开事件流并复位连接状态。
 export function disconnectRealtime() {
   if (es) {
     es.close()

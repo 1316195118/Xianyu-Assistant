@@ -46,6 +46,7 @@ def once(url, cookie, timeout):
     return (time.perf_counter() - t0) * 1000.0, ok
 
 
+# build_scenarios 根据分页、页大小和搜索词参数生成压测请求组合。
 def build_scenarios(args):
     scenarios = []
     for ps in args.page_sizes:
@@ -56,10 +57,12 @@ def build_scenarios(args):
     return scenarios
 
 
+# fmt 格式化对应状态或数据。
 def fmt(v):
     return "N/A" if v is None else f"{v:.1f}"
 
 
+# main 运行当前组件或脚本的主流程。
 def main():
     ap = argparse.ArgumentParser(description="压测 /api/records 的分页与 q 查询")
     ap.add_argument("--host", default=os.environ.get("XY_HOST") or DEFAULT_HOST,
