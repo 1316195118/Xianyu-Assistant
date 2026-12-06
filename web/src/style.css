@@ -10293,3 +10293,19 @@ html[data-theme="dark"] .bi-qveil {
   .topbar-cmd kbd { display: none; }
   .topbar-actions { gap: 8px; }
 }
+
+/* ============================================================
+   手机端输入框 16px 下限
+   iOS Safari 聚焦字号 <16px 的输入框会强行放大整页，松手后还不一定缩回去。
+   项目里各业务选择器历史上写过 12~13px 的字号（日期、金额、排序、导入参数等），
+   逐条改容易漏，这里在触屏小屏统一兜底到 16px，覆盖 input/textarea/select 与
+   可编辑区域；文件/复选框等非文字控件也一并抬到下限，避免后续审计口径不一致。
+   ============================================================ */
+@media (max-width: 900px) and (pointer: coarse) {
+  input:not([type="hidden"]),
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}
