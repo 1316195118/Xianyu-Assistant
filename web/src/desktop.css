@@ -713,11 +713,16 @@ html[data-theme="dark"] .tip {
     --rail-ico: 16px;   /* 第一条对齐线：图标左边缘 */
     --rail-txt: 48px;   /* 第二条对齐线：文字左边缘 */
     --rail-slot: 18px;  /* 图标统一槽位 */
+    --side-inline-pad: 8px;  /* 导航胶囊与操作区共用的水平内边距 */
+    --side-item-gap: 6px;    /* 导航项之间：比分区留白更紧，形成同级关系 */
+    --side-section-pad: 16px; /* 品牌区、导航区的基础垂直节奏 */
+    --side-control-h: 44px;   /* 所有侧栏交互项的最小触控高度 */
   }
 
   /* 品牌区：图标与文字精确落在两条线上 */
   .side-brand {
     padding-inline: var(--rail-ico) !important;
+    padding-block: 18px;
     gap: 14px;
   }
   .side-brand .brand-mark {
@@ -729,10 +734,14 @@ html[data-theme="dark"] .tip {
   }
   .side-brand-text b { font-size: calc(15px * var(--fs-scale)); }
 
-  /* 导航项：图标线 = padding-left，文字线 = 图标线 + 槽位 + 间距 */
-  .side-nav { padding-inline: calc(var(--rail-ico) - 13px) !important; }
+  /* 导航项：容器与底部操作区同宽，图标线 = 容器 + 按钮内边距 */
+  .side-nav {
+    gap: var(--side-item-gap);
+    padding: var(--side-section-pad) var(--side-inline-pad) 20px !important;
+  }
   .side-nav button {
-    padding-left: 13px !important;
+    min-height: var(--side-control-h);
+    padding-inline: var(--side-inline-pad) !important;
     gap: 14px;
   }
   .side-nav button svg {
@@ -742,12 +751,14 @@ html[data-theme="dark"] .tip {
   /* 选中态不再平移图标，避免脱离对齐线 */
   .side-nav button.active svg,
   .side-nav button.active:hover svg { transform: scale(1.06); }
+  .side-nav button:not(.active):hover svg { transform: translateX(1px); }
 
-  /* 底部主按钮：改为左对齐（原居中破坏对齐线） */
-  .side-foot { padding-inline: 0 !important; }
+  /* 底部操作区：与导航胶囊共用容器边距，靠上方留白区分模块 */
+  .side-foot { padding: 14px var(--side-inline-pad) var(--side-section-pad) !important; }
   .side-add {
     justify-content: flex-start !important;
-    padding-left: var(--rail-ico) !important;
+    min-height: var(--side-control-h);
+    padding-inline: var(--side-inline-pad) !important;
     gap: 14px;
     text-align: left;
   }
@@ -761,9 +772,9 @@ html[data-theme="dark"] .tip {
     display: flex; align-items: center;
     gap: 14px;
     width: 100%;
-    min-height: 40px;
-    margin-inline: calc(var(--rail-ico) - 13px);
-    padding: 0 13px !important;
+    min-height: var(--side-control-h);
+    margin-inline: 0;
+    padding: var(--side-inline-pad) !important;
     border-radius: 8px;
     font-size: var(--fs-md);
     transition: background .15s ease, color .15s ease;
