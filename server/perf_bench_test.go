@@ -1,0 +1,140 @@
+package main
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"testing"
+)
+
+// seedPerfDB 建临时库并灌入 n 条记录：一半买进、一半卖出，卖出挂在买进单上，
+// 用来复现「万条账本」下的真实查询路径（列表分摊、汇总统计）。
+func seedPerfDB(b *testing.B, n int) {
+	b.Helper()
+	os.Setenv("DB_PATH", b.TempDir()+"/perf.db")
+	if err := initDB(); err != nil {
+		b.Fatalf("initDB: %v", err)
+	}
+	b.Cleanup(func() {
+		if db != nil {
+			db.Close()
+			db = nil
+		}
+		os.Unsetenv("DB_PATH")
+	})
+
+	tx, err := db.Begin()
+	if err != nil {
+		b.Fatalf("begin: %v", err)
+	}
+	const q = `INSERT INTO items
+		(shop_id, product, product_norm, parent_id, quantity, unit_cost,
+		 buy_price, buy_shipping, buy_time, sell_price, sell_fee, sell_net,
+		 sell_shipping, sell_time, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	stmt, err := tx.Prepare(q)
+	if err != nil {
+		b.Fatalf("prepare: %v", err)
+	}
+	ts := "2026-03-01 10:00:00"
+	for i := 0; i < n; i++ {
+		product := fmt.Sprintf("测试商品%d", i%37)
+		norm := fmt.Sprintf("测试商品%d", i%37)
+		// 买进单：整批 2 件，成本 100 + 运费 8
+		res, err := stmt.Exec(1, product, norm, 0, 2, 0,
+			100, 8, ts, 0, 0, 0, 0, "", ts, ts)
+		if err != nil {
+			b.Fatalf("insert purchase: %v", err)
+		}
+		pid, _ := res.LastInsertId()
+		// 卖出单：挂到刚插入的买进单，带单件成本，走「按批次冲减在库」的真实路径
+		if _, err := stmt.Exec(1, product, norm, pid, 1, 50,
+			0, 0, "", 80, 1, 79, 5, ts, ts, ts); err != nil {
+			b.Fatalf("insert sale: %v", err)
+		}
+	}
+	stmt.Close()
+	if err := tx.Commit(); err != nil {
+		b.Fatalf("commit: %v", err)
+	}
+}
+
+// makeHoldingCase 构造与真实账本同形的批次 / 冲减：每笔卖单挂到自己的买进单，
+// 商品名重复度高，冲减金额小于批次成本。
+func makeHoldingCase(n int) ([]holdingLot, []holdingDeduction) {
+	lots := make([]holdingLot, n)
+	ded := make([]holdingDeduction, n)
+	for i := 0; i < n; i++ {
+		p := fmt.Sprintf("测试商品%d", i%37)
+		day := fmt.Sprintf("2026-%02d-%02d", i%12+1, i%28+1)
+		lots[i] = holdingLot{
+			ID:      int64(i + 1),
+			Product: p,
+			Norm:    normProduct(p),
+			Gross:   108,
+			BuyTime: day,
+		}
+		ded[i] = holdingDeduction{
+			ParentID: int64(i + 1),
+			Norm:     normProduct(p),
+			Amount:   50,
+			SellTime: day,
+		}
+	}
+	return lots, ded
+}
+
+// BenchmarkHoldingDeductions 对照新旧两版冲减算法：同一份输入，只比算法本身。
+func BenchmarkHoldingDeductions(b *testing.B) {
+	for _, n := range []int{1000, 5000} {
+		lots, ded := makeHoldingCase(n)
+		b.Run(fmt.Sprintf("lots=%d/optimized", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				applyHoldingDeductions(append([]holdingLot(nil), lots...), append([]holdingDeduction(nil), ded...))
+			}
+		})
+		b.Run(fmt.Sprintf("lots=%d/reference", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				refApplyHoldingDeductions(append([]holdingLot(nil), lots...), append([]holdingDeduction(nil), ded...))
+			}
+		})
+	}
+}
+
+// BenchmarkListRecords20 明细首屏：20 条/页，卖单需要联单分摊。
+func BenchmarkListRecords20(b *testing.B) {
+	for _, n := range []int{2000, 10000} {
+		b.Run(fmt.Sprintf("records=%d", n), func(b *testing.B) {
+			seedPerfDB(b, n)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest("GET", "/api/records?page=1&page_size=20", nil)
+				w := httptest.NewRecorder()
+				listRecords(w, req)
+				if w.Code != 200 {
+					b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkStats 汇总统计：整店口径，随记录数线性增长的候选热点。
+func BenchmarkStats(b *testing.B) {
+	for _, n := range []int{2000, 10000} {
+		b.Run(fmt.Sprintf("records=%d", n), func(b *testing.B) {
+			seedPerfDB(b, n)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest("GET", "/api/stats", nil)
+				w := httptest.NewRecorder()
+				handleStats(w, req)
+				if w.Code != 200 {
+					b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}

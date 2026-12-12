@@ -92,30 +92,95 @@ func applyHoldingDeductions(lots []holdingLot, deductions []holdingDeduction) []
 			lots[i].Norm = normProduct(lots[i].Product)
 		}
 	}
-	sort.SliceStable(lots, func(i, j int) bool {
-		if lots[i].BuyTime == lots[j].BuyTime {
-			return lots[i].ID < lots[j].ID
+	// 排序用「下标 + 原位置兜底」，与 SliceStable 结果完全一致，但只搬一次结构体：
+	// SliceStable 在万条数据下靠反射反复交换 56 字节的批次，是这里最大的开销。
+	lotOrder := make([]int, len(lots))
+	for i := range lotOrder {
+		lotOrder[i] = i
+	}
+	sort.Slice(lotOrder, func(a, b int) bool {
+		x, y := lots[lotOrder[a]], lots[lotOrder[b]]
+		if x.BuyTime != y.BuyTime {
+			return x.BuyTime < y.BuyTime
 		}
-		return lots[i].BuyTime < lots[j].BuyTime
+		if x.ID != y.ID {
+			return x.ID < y.ID
+		}
+		return lotOrder[a] < lotOrder[b]
 	})
-	sort.SliceStable(deductions, func(i, j int) bool {
-		return deductions[i].SellTime < deductions[j].SellTime
-	})
+	sortedLots := make([]holdingLot, len(lots))
+	for i, j := range lotOrder {
+		sortedLots[i] = lots[j]
+	}
+	lots = sortedLots
 
-	consume := func(amount float64, match func(int) bool) float64 {
-		for i := range lots {
+	dedOrder := make([]int, len(deductions))
+	for i := range dedOrder {
+		dedOrder[i] = i
+	}
+	sort.Slice(dedOrder, func(a, b int) bool {
+		x, y := deductions[dedOrder[a]], deductions[dedOrder[b]]
+		if x.SellTime != y.SellTime {
+			return x.SellTime < y.SellTime
+		}
+		return dedOrder[a] < dedOrder[b]
+	})
+	sortedDed := make([]holdingDeduction, len(deductions))
+	for i, j := range dedOrder {
+		sortedDed[i] = deductions[j]
+	}
+	deductions = sortedDed
+
+	// 批次索引：同一买进单 / 同一商品的批次下标，按 lots 顺序（即买入时间升序）排列。
+	// 冲减只会让余量单调减少，所以「已经冲完的批次」可以永久跳过，不必每笔卖单从头扫。
+	byID := make(map[int64][]int, len(lots))
+	byNorm := make(map[string][]int, len(lots))
+	for i := range lots {
+		byID[lots[i].ID] = append(byID[lots[i].ID], i)
+		byNorm[lots[i].Norm] = append(byNorm[lots[i].Norm], i)
+	}
+
+	// take 从第 i 个批次扣掉至多 amount，返回实际扣掉的金额。
+	take := func(i int, amount float64) float64 {
+		if amount <= 0.005 || lots[i].Remaining <= 0.005 {
+			return 0
+		}
+		got := math.Min(amount, lots[i].Remaining)
+		lots[i].Remaining = round2(lots[i].Remaining - got)
+		if lots[i].Remaining < 0.005 {
+			lots[i].Remaining = 0
+		}
+		return round2(got)
+	}
+
+	// consume 只在给定下标集合里冲减，顺序与全表扫描一致（下标升序）。
+	consume := func(idxs []int, amount float64, match func(int) bool) float64 {
+		for _, i := range idxs {
 			if amount <= 0.005 {
 				break
 			}
-			if lots[i].Remaining <= 0.005 || !match(i) {
+			if lots[i].Remaining <= 0.005 || (match != nil && !match(i)) {
 				continue
 			}
-			take := math.Min(amount, lots[i].Remaining)
-			lots[i].Remaining = round2(lots[i].Remaining - take)
-			if lots[i].Remaining < 0.005 {
-				lots[i].Remaining = 0
+			amount = round2(amount - take(i, amount))
+		}
+		return amount
+	}
+
+	// alive 指向第一个可能还有余量的批次；它之前的批次已冲完，永久跳过。
+	alive := 0
+	consumeAny := func(amount float64, match func(int) bool) float64 {
+		for alive < len(lots) && lots[alive].Remaining <= 0.005 {
+			alive++
+		}
+		for i := alive; i < len(lots); i++ {
+			if amount <= 0.005 {
+				break
 			}
-			amount = round2(amount - take)
+			if lots[i].Remaining <= 0.005 || (match != nil && !match(i)) {
+				continue
+			}
+			amount = round2(amount - take(i, amount))
 		}
 		return amount
 	}
@@ -126,18 +191,18 @@ func applyHoldingDeductions(lots []holdingLot, deductions []holdingDeduction) []
 			continue
 		}
 		if d.ParentID > 0 {
-			left = consume(left, func(i int) bool { return lots[i].ID == d.ParentID })
+			left = consume(byID[d.ParentID], left, nil)
 		}
 		if left > 0.005 && d.Norm != "" {
-			left = consume(left, func(i int) bool {
-				return lots[i].Norm == d.Norm && (d.SellTime == "" || lots[i].BuyTime == "" || lots[i].BuyTime <= d.SellTime)
+			left = consume(byNorm[d.Norm], left, func(i int) bool {
+				return d.SellTime == "" || lots[i].BuyTime == "" || lots[i].BuyTime <= d.SellTime
 			})
-			left = consume(left, func(i int) bool { return lots[i].Norm == d.Norm })
+			left = consume(byNorm[d.Norm], left, nil)
 		}
-		left = consume(left, func(i int) bool {
+		left = consumeAny(left, func(i int) bool {
 			return d.SellTime == "" || lots[i].BuyTime == "" || lots[i].BuyTime <= d.SellTime
 		})
-		consume(left, func(int) bool { return true })
+		consumeAny(left, nil)
 	}
 	return lots
 }
@@ -365,7 +430,8 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tags", authWrap(handleTags))
 	mux.HandleFunc("/api/tags/", authWrap(handleTagByID))
 	mux.HandleFunc("/api/backups", authWrap(handleBackups))
-	// 精确匹配优先于前缀路由：/api/backups/restore 不能被当成备份文件名
+	// 精确匹配优先于前缀路由：预览和恢复不能被当成备份文件名
+	mux.HandleFunc("/api/backups/preview", authWrap(handleBackupPreview))
 	mux.HandleFunc("/api/backups/restore", authWrap(handleBackupRestore))
 	mux.HandleFunc("/api/backups/", authWrap(handleBackupFile))
 	mux.HandleFunc("/api/export", authWrap(handleExport))
@@ -411,7 +477,10 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/operations/lots", authWrap(cachedGET(45*time.Second, handleOperationsLots)))
 	mux.HandleFunc("/api/operations/lots/meta", authWrap(handleOperationsLotMeta))
 	mux.HandleFunc("/api/operations/pricing", authWrap(cachedGET(45*time.Second, handleOperationsPricing)))
+	mux.HandleFunc("/api/operations/cashflow", authWrap(cachedGET(45*time.Second, handleOperationsCashflow)))
+	mux.HandleFunc("/api/operations/supplier-profit", authWrap(cachedGET(45*time.Second, handleOperationsSupplierProfit)))
 	mux.HandleFunc("/api/operations/multi-shop", authWrap(handleOperationsMultiShop))
+	mux.HandleFunc("/api/operations/audit/export", authWrap(handleOperationsAuditExport))
 
 	// 多人实时同步：SSE 变更流 + 在线状态
 	mux.HandleFunc("/api/events", authWrap(handleEvents))
@@ -601,7 +670,11 @@ func handleTrend(w http.ResponseWriter, r *http.Request) {
 	}
 	// 派生分摊数据必须在主查询之前取完。不能拿着 items 的 Rows 再去申请第二条连接，
 	// 否则多用户同时刷新趋势时会把连接池里的连接互相锁死。
-	alloc := loadGroupAlloc(sid)
+	alloc, err := loadGroupAllocChecked(sid)
+	if err != nil {
+		writeError(w, 500, "趋势联单成本读取失败")
+		return
+	}
 	rows, err := db.Query("SELECT "+itemCols+" FROM items WHERE "+where, args...)
 	if err != nil {
 		writeError(w, 500, "趋势统计失败")
@@ -613,9 +686,10 @@ func handleTrend(w http.ResponseWriter, r *http.Request) {
 	byMonth := map[string]*trendBucket{}
 	var noTime trendBucket
 	for rows.Next() {
-		it, e := scanItem(rows)
-		if e != nil {
-			continue
+		it, scanErr := scanItem(rows)
+		if scanErr != nil {
+			writeError(w, 500, "趋势数据读取失败")
+			return
 		}
 		// 弃单等于没录过：趋势里连条数都不该出现
 		if it.Kind == "discarded" {
@@ -663,6 +737,10 @@ func handleTrend(w http.ResponseWriter, r *http.Request) {
 		if it.HasSell {
 			b.Count++
 		}
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, 500, "趋势数据读取失败")
+		return
 	}
 	keys := make([]string, 0, len(byMonth))
 	for k := range byMonth {
@@ -1573,58 +1651,34 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 
 	all := r.URL.Query().Get("all") == "1"
 	sid := shopID(r)
-	if all {
+	if all && isGlobalAdmin(r) {
 		sid = -1
 	}
 	// 已完结联单的明细 id 集合（用于「完成单净利润」统计）
-	settledSet := map[int64]bool{}
-	var sRows *sql.Rows
-	var e error
+	var settledSet map[int64]bool
+	var err error
 	if sid < 0 {
-		sRows, e = db.Query(`SELECT DISTINCT gi.item_id FROM group_items gi
+		settledSet, err = queryItemIDSet(`SELECT DISTINCT gi.item_id FROM group_items gi
             JOIN link_groups g ON g.id=gi.group_id WHERE g.settled_at<>''`)
 	} else {
-		sRows, e = db.Query(`SELECT DISTINCT gi.item_id FROM group_items gi
+		settledSet, err = queryItemIDSet(`SELECT DISTINCT gi.item_id FROM group_items gi
             JOIN link_groups g ON g.id=gi.group_id WHERE g.settled_at<>'' AND g.shop_id=?`, sid)
 	}
-	if e == nil {
-		for sRows.Next() {
-			var iid int64
-			if sRows.Scan(&iid) == nil {
-				settledSet[iid] = true
-			}
-		}
-		sRows.Close()
+	if err != nil {
+		writeError(w, 500, "统计已完结联单失败")
+		return
 	}
 
 	// 联单内卖单的成本分摊：整单买单按卖单成交价占比落到单件上。
 	// 与商品利润排行同一口径，否则首页净利润会因为联单卖单成本是 0 而虚高。
-	alloc := loadGroupAlloc(sid)
+	alloc, err := loadGroupAllocChecked(sid)
+	if err != nil {
+		writeError(w, 500, "统计联单成本失败")
+		return
+	}
 
-	var s Stats
-	// 待售“件数”历史上按未进联单的采购批次统计，保留这一展示口径；
-	// 在库成本则按全部采购减已售成本计算，两者用途不同。
-	groupItemIDs := map[int64]bool{}
-	var gr *sql.Rows
-	var gre error
-	if sid < 0 {
-		gr, gre = db.Query(`SELECT DISTINCT gi.item_id FROM group_items gi
-			JOIN link_groups g ON g.id=gi.group_id`)
-	} else {
-		gr, gre = db.Query(`SELECT DISTINCT gi.item_id FROM group_items gi
-			JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, sid)
-	}
-	if gre == nil {
-		for gr.Next() {
-			var iid int64
-			if gr.Scan(&iid) == nil {
-				groupItemIDs[iid] = true
-			}
-		}
-		gr.Close()
-	}
-	var lots []holdingLot
-	var saleDeductions []holdingDeduction
+	// 统计口径集中在 statsAccumulator：这里只负责读库、喂数据、写响应。
+	acc := newStatsAccumulator(alloc, settledSet, time.Now())
 
 	// 所有派生集合都准备好后再读主表。这样任何并发请求都只需占用一条连接，
 	// 多人同时刷新首页不会出现每个请求各拿一条、再一起等第二条连接的死锁。
@@ -1633,186 +1687,22 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "统计失败")
 		return
 	}
-	today := time.Now().Format("2006-01-02")
-	weekStart := time.Now().AddDate(0, 0, -int((time.Now().Weekday()+6)%7)).Format("2006-01-02")
-	monthStart := time.Now().Format("2006-01") + "-01"
 	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			continue
+		it, scanErr := scanItem(rows)
+		if scanErr != nil {
+			rows.Close()
+			writeError(w, 500, "统计数据读取失败")
+			return
 		}
-		// 弃单等于没录过：不进记录数、不进任何金额口径，但保留在库可查
-		if it.Kind == "discarded" {
-			s.DiscardedCount++
-			continue
-		}
-		// 寄卖 / 代采：货是别人的，不进任何利润 / 成本 / 运费 / 服务费口径
-		if isExternalGoods(it.Source) {
-			continue
-		}
-		s.TotalCount++
-		// 服务费（软件服务费 + 无忧卖）。若两条费率为 0 但到手价 < 成交价，
-		// 用 成交价 − 到手价 反推总服务费（识别漏抓手续费行时的兜底，避免统计为 0）。
-		feeAll := sellFeeTotal(it)
-		// 周 / 月 / 今日销售额：按卖出时间归档，统计所有登记的卖单
-		if it.HasSell && it.SellTime != "" {
-			d := it.SellTime
-			if len(d) >= 10 {
-				d = d[:10]
-			}
-			if d == today {
-				s.TodaySales += it.SellPrice
-				s.TodayCount++
-			}
-			if d >= weekStart {
-				s.WeekSales += it.SellPrice
-			}
-			if d >= monthStart {
-				s.MonthSales += it.SellPrice
-			}
-		}
-
-		switch it.Kind {
-		case "purchase":
-			// 经营口径：进货不算已售成本，只有卖出去才结转。
-			// 在库先记全部有效采购，循环结束后再按卖单实际成本冲减。
-			gross := it.BuyPrice + it.BuyShipping
-			s.TotalInvest += gross
-			if it.SettledAt == "" && gross > 0 {
-				lots = append(lots, holdingLot{
-					ID: it.ID, Product: it.Product, Norm: itemProductNorm(it),
-					Gross: round2(gross), BuyTime: it.BuyTime, AgeBand: holdingAgeBand(it.BuyTime),
-				})
-			}
-		case "sale":
-			// 销售额取成交价；已售成本 = 这一单带走的货品成本 + 卖运费 + 服务费。
-			qty := it.Quantity
-			if qty < 1 {
-				qty = 1
-			}
-			goods := round2(effectiveUnitCost(it, alloc) * float64(qty))
-			s.TotalSales += it.SellPrice
-			s.TotalNet += it.SellNet
-			s.TotalPrice += it.SellPrice
-			s.TotalFee += feeAll
-			s.TotalWuyouFee += it.SellWuyouFee
-			s.TotalGoods += goods
-			s.TotalShipping += it.SellShipping
-			s.TotalCost += goods + it.SellShipping + feeAll
-			s.SoldCount++
-			if !it.CostFree {
-				deduct := 0.0
-				if it.UnitCost > 0 {
-					deduct = round2(it.UnitCost * float64(qty))
-				} else if v, ok := alloc[it.ID]; ok {
-					deduct = round2(v * float64(qty))
-				}
-				if deduct > 0 {
-					saleDeductions = append(saleDeductions, holdingDeduction{
-						ParentID: it.ParentID, Norm: itemProductNorm(it), Amount: deduct, SellTime: it.SellTime,
-					})
-				}
-			}
-		case "standalone":
-			// 独立完整记录（旧数据/两侧一起填）
-			s.TotalSales += it.SellPrice
-			s.TotalNet += it.SellNet
-			s.TotalPrice += it.SellPrice
-			s.TotalFee += feeAll
-			s.TotalWuyouFee += it.SellWuyouFee
-			s.TotalCost += it.BuyPrice + it.BuyShipping + it.SellShipping + feeAll
-			s.TotalGoods += it.BuyPrice
-			s.TotalShipping += it.BuyShipping + it.SellShipping
-			s.TotalInvest += it.BuyPrice + it.BuyShipping
-			s.SoldCount++
-		}
-		// 完成单净利润：算「已完结联单」内的明细 + 成本已经说得清的卖单（自动结算）。
-		// 以前只认联单完结，散卖单填了成本也不进这个口径，用户得为了看一眼完结利润去包联单；
-		// 现在卖单只要成本明确就直接算，联单仍然管「一批货一起完结」的场景。
-		if settledSet[it.ID] {
-			switch it.Kind {
-			case "purchase":
-				s.SettledCost += it.BuyPrice + it.BuyShipping
-			case "sale":
-				// 完结成交额取「卖单到手价」——到手价里已经扣过服务费、无忧卖和卖运费，
-				// 所以完结成本只再减联单里买单的买价+买运费，不重复扣费。
-				s.SettledSales += it.SellNet
-				s.SettledNet += it.SellNet
-				s.SettledSold++
-			case "standalone":
-				s.SettledSales += it.SellNet
-				s.SettledNet += it.SellNet
-				s.SettledCost += it.BuyPrice + it.BuyShipping
-				s.SettledSold++
-			}
-		} else if autoSettled(it) && !settledSet[it.ParentID] {
-			// 自带成本的卖单：到手价进完结成交额，成本按这单带走的货品成本算。
-			// 父买单已经在完结联单里时跳过，那份成本由联单统一结，避免重复计。
-			sq := it.Quantity
-			if sq < 1 {
-				sq = 1
-			}
-			s.SettledSales += it.SellNet
-			s.SettledNet += it.SellNet
-			s.SettledSold++
-			if it.Kind == "standalone" {
-				s.SettledCost += it.BuyPrice + it.BuyShipping
-			} else {
-				s.SettledCost += round2(effectiveUnitCost(it, alloc) * float64(sq))
-			}
-		}
+		acc.add(it)
 	}
-	rows.Close() // 关闭后再查已完结联单，避免占用连接
-	lots = applyHoldingDeductions(lots, saleDeductions)
-	for _, lot := range lots {
-		if lot.Remaining <= 0.005 {
-			continue
-		}
-		s.PendingCount++
-		s.HoldingCost += lot.Remaining
-		switch lot.AgeBand {
-		case 1:
-			s.Stock60 += lot.Remaining
-		case 2:
-			s.Stock90 += lot.Remaining
-		case 3:
-			s.StockOld += lot.Remaining
-		default:
-			s.Stock30 += lot.Remaining
-		}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, 500, "统计数据读取失败")
+		return
 	}
-
-	// 口径自洽：销售额用成交总额（未扣费），完全成本 = 货品 + 运费 + 服务费，
-	// 因此 总成本 = TotalGoods + TotalShipping + TotalFee，利润不会因加了服务费而重复扣减。
-	s.TotalProfit = round2(s.TotalSales - s.TotalCost)
-	s.TotalSales = round2(s.TotalSales)
-	s.TotalNet = round2(s.TotalNet)
-	s.TotalCost = round2(s.TotalCost)
-	s.TotalFee = round2(s.TotalFee)
-	s.TotalPrice = round2(s.TotalPrice)
-	s.HoldingCost = round2(s.HoldingCost)
-	s.TotalShipping = round2(s.TotalShipping)
-	s.TotalWuyouFee = round2(s.TotalWuyouFee)
-	s.TotalGoods = round2(s.TotalGoods)
-	s.TotalInvest = round2(s.TotalInvest)
-	s.Stock30 = round2(s.Stock30)
-	s.Stock60 = round2(s.Stock60)
-	s.Stock90 = round2(s.Stock90)
-	s.StockOld = round2(s.StockOld)
-	s.SettledSales = round2(s.SettledSales)
-	s.SettledCost = round2(s.SettledCost)
-	s.SettledNet = round2(s.SettledNet)
-	s.SettledProfit = round2(s.SettledSales - s.SettledCost)
-	s.TodaySales = round2(s.TodaySales)
-	s.WeekSales = round2(s.WeekSales)
-	s.MonthSales = round2(s.MonthSales)
-	if s.TotalSales > 0 {
-		s.ProfitMargin = round2(s.TotalProfit / s.TotalSales * 100)
-	}
-	if s.SoldCount > 0 {
-		s.AvgProfit = round2(s.TotalProfit / float64(s.SoldCount))
-	}
-	writeJSON(w, s)
+	rows.Close() // 关闭后再写响应，避免长时间占用连接
+	writeJSON(w, acc.finish())
 }
 
 // ---------- 工具 ----------
@@ -1978,7 +1868,12 @@ func handleProductProfit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	writeJSON(w, map[string]interface{}{"items": computeProductProfit(shopID(r))})
+	rows, err := computeProductProfit(shopID(r))
+	if err != nil {
+		writeError(w, 500, "商品利润统计失败")
+		return
+	}
+	writeJSON(w, map[string]interface{}{"items": rows})
 }
 
 // handleProductProfitExport 导出成 Excel（一行一个商品 + 合计行），给对账/复盘用。
@@ -1987,7 +1882,11 @@ func handleProductProfitExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	rows := computeProductProfit(shopID(r))
+	rows, err := computeProductProfit(shopID(r))
+	if err != nil {
+		writeError(w, 500, "商品利润读取失败")
+		return
+	}
 	data, err := buildProductProfitXLSX(rows)
 	if err != nil {
 		writeError(w, 500, "生成报表失败")
@@ -2002,7 +1901,19 @@ func handleProductProfitExport(w http.ResponseWriter, r *http.Request) {
 // loadGroupedWithBuy 返回「所在联单里有买进单」的明细 id 集合。
 // 这类明细的成本由联单买单核算：既不算未挂成本，也不允许再标「无成本」。
 func loadGroupedWithBuy(sid int64) map[int64]bool {
+	out, err := loadGroupedWithBuyChecked(sid)
+	if err != nil {
+		return map[int64]bool{}
+	}
+	return out
+}
+
+// loadGroupedWithBuyChecked 读取联单中已有买进单的成员集合，并保留查询错误。
+func loadGroupedWithBuyChecked(sid int64) (map[int64]bool, error) {
 	out := map[int64]bool{}
+	if db == nil {
+		return out, nil
+	}
 	// 用 JOIN 取代「每行一个相关子查询」：之前 group_items 每一行都要跑一次
 	// EXISTS，2000 条单据要 3 秒多（经营健康检查的主要耗时）。
 	rows, err := db.Query(`SELECT DISTINCT gi.item_id
@@ -2011,30 +1922,66 @@ func loadGroupedWithBuy(sid int64) map[int64]bool {
         JOIN items i2 ON i2.id=gi2.item_id AND i2.shop_id=?
         WHERE `+purchaseCondWith("i2."), sid)
 	if err != nil {
-		return out
+		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var iid int64
-		if rows.Scan(&iid) == nil {
-			out[iid] = true
+		if err := rows.Scan(&iid); err != nil {
+			return out, err
 		}
+		out[iid] = true
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// queryItemIDSet 执行只返回单列记录编号的查询，并把扫描失败向上传递。
+// 账务派生集合少一行就可能让金额少算，不能把这类错误当成“没有数据”。
+func queryItemIDSet(query string, args ...interface{}) (map[int64]bool, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // loadGroupAlloc 计算「联单里没有单独成本的卖单」应分摊到的单件成本。
+// 该兼容入口供不直接返回错误的既有调用方使用；账务页面应优先调用
+// loadGroupAllocChecked，避免联单读取失败时把成本静默当成 0。
 //
 // 规则（用户确认）：联单内有买进单时，把买单的买价 + 买运费按各卖单的成交价占比分摊。
 // 可分摊总额按件数收敛（不超过买单件数），避免备货只卖出几件时把整批进货成本压到已卖的单上。
 // 只在内存里派生、不写库：联单成员或价格一变，下次请求自动按新数据重算，不会留下脏成本。
 func loadGroupAlloc(sid int64) map[int64]float64 {
+	out, err := loadGroupAllocChecked(sid)
+	if err != nil {
+		return map[int64]float64{}
+	}
+	return out
+}
+
+// loadGroupAllocChecked 计算联单成本分摊，并保留所有数据库读取错误。
+func loadGroupAllocChecked(sid int64) (map[int64]float64, error) {
 	out := map[int64]float64{}
 	if db == nil {
-		return out
+		return out, nil
 	}
 	members := map[int64][]int64{}
-	shopCond := "WHERE g.shop_id=?"
 	var mRows *sql.Rows
 	var err error
 	if sid < 0 {
@@ -2044,19 +1991,24 @@ func loadGroupAlloc(sid int64) map[int64]float64 {
 		mRows, err = db.Query(`SELECT gi.group_id, gi.item_id FROM group_items gi
             JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, sid)
 	}
-	_ = shopCond
 	if err != nil {
-		return out
+		return out, err
 	}
 	for mRows.Next() {
 		var gid, iid int64
-		if mRows.Scan(&gid, &iid) == nil {
-			members[gid] = append(members[gid], iid)
+		if err := mRows.Scan(&gid, &iid); err != nil {
+			mRows.Close()
+			return out, err
 		}
+		members[gid] = append(members[gid], iid)
+	}
+	if err := mRows.Err(); err != nil {
+		mRows.Close()
+		return out, err
 	}
 	mRows.Close()
 	if len(members) == 0 {
-		return out
+		return out, nil
 	}
 
 	idx := map[int64]Item{}
@@ -2067,13 +2019,19 @@ func loadGroupAlloc(sid int64) map[int64]float64 {
 		iRows, err = db.Query("SELECT "+allocItemCols+" FROM items WHERE shop_id=?", sid)
 	}
 	if err != nil {
-		return out
+		return out, err
 	}
 	for iRows.Next() {
-		it, e := scanAllocItem(iRows)
-		if e == nil {
-			idx[it.ID] = it
+		it, scanErr := scanAllocItem(iRows)
+		if scanErr != nil {
+			iRows.Close()
+			return out, scanErr
 		}
+		idx[it.ID] = it
+	}
+	if err := iRows.Err(); err != nil {
+		iRows.Close()
+		return out, err
 	}
 	iRows.Close()
 
@@ -2089,7 +2047,7 @@ func loadGroupAlloc(sid int64) map[int64]float64 {
 			out[id] = unit
 		}
 	}
-	return out
+	return out, nil
 }
 
 // loadGroupAllocForItems 只加载命中的卖单所在联单，供明细分页按需补成本。
@@ -2255,17 +2213,24 @@ func effectiveUnitCost(it Item, alloc map[int64]float64) float64 {
 }
 
 // computeProductProfit 按归一化商品名汇总销量、销售额、成本和利润。
-func computeProductProfit(sid int64) []productProfitRow {
+// 联单派生或明细扫描失败时返回错误，避免把脏数据误当成零成本或零销售。
+func computeProductProfit(sid int64) ([]productProfitRow, error) {
 	// 所在联单里有买进单的明细：成本由联单买单核算，不能再算「未挂成本」。
 	// 与明细页 type=unlinked 的 SQL 保持同一口径，两处数字才对得上。
-	groupedWithBuy := loadGroupedWithBuy(sid)
+	groupedWithBuy, err := loadGroupedWithBuyChecked(sid)
+	if err != nil {
+		return nil, err
+	}
 
 	// 联单内卖单的成本分摊（按成交价占比），把整单买单的成本落到单品上
-	alloc := loadGroupAlloc(sid)
+	alloc, err := loadGroupAllocChecked(sid)
+	if err != nil {
+		return nil, err
+	}
 
 	rows, err := db.Query("SELECT "+itemCols+" FROM items WHERE shop_id=?", sid)
 	if err != nil {
-		return []productProfitRow{}
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -2291,7 +2256,10 @@ func computeProductProfit(sid int64) []productProfitRow {
 
 	for rows.Next() {
 		it, e := scanItem(rows)
-		if e != nil || it.Kind == "discarded" {
+		if e != nil {
+			return nil, e
+		}
+		if it.Kind == "discarded" {
 			continue
 		}
 		// 寄卖 / 代采的货不是自己的，既不进商品利润，也不占自己的在库。
@@ -2351,6 +2319,9 @@ func computeProductProfit(sid int64) []productProfitRow {
 			p.Sold++
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	lots = applyHoldingDeductions(lots, saleDeductions)
 	for _, lot := range lots {
 		if lot.Remaining <= 0.005 {
@@ -2379,5 +2350,5 @@ func computeProductProfit(sid int64) []productProfitRow {
 		}
 		return out[i].Profit > out[j].Profit
 	})
-	return out
+	return out, nil
 }
