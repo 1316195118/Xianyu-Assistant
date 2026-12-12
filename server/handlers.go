@@ -1197,6 +1197,9 @@ func createRecord(w http.ResponseWriter, r *http.Request) {
 		// 3) 无匹配 / 强制独立 -> 独立卖出单（parent_id=0）
 		it := &Item{}
 		applySide(it, &in, "sell")
+		// 走到这里说明没有可用的本店买进单：请求里带的 parent_id 不能落库，
+		// 否则会留下指向别家店铺（或指向卖单）的父子关系，成本继承和联单口径都会串。
+		it.ParentID = 0
 		id, err := insertItem(it, shopID(r), ts)
 		if err != nil {
 			writeError(w, 500, "保存失败")
@@ -1559,12 +1562,14 @@ func handleRecordByID(w http.ResponseWriter, r *http.Request) {
 			it.Quantity = in.Quantity
 		}
 		if in.ParentID != it.ParentID {
-			it.ParentID = in.ParentID
-			if in.ParentID > 0 {
-				if p, perr := getItem(in.ParentID, shopID(r)); perr == nil && p.ParentID == 0 {
-					linkSaleToPurchase(&it, &p)
-					autoGroupForSale(id, in.ParentID, it.Product, shopID(r))
-				}
+			if in.ParentID <= 0 {
+				it.ParentID = 0
+			} else if p, perr := getItem(in.ParentID, shopID(r)); perr == nil && p.ParentID == 0 {
+				// 只有当前店铺内的买进单才能当父单：别家 id / 卖单 id 一律不落库，
+				// 保持原关联不变，避免把跨店的父子关系写进本店账本。
+				it.ParentID = in.ParentID
+				linkSaleToPurchase(&it, &p)
+				autoGroupForSale(id, in.ParentID, it.Product, shopID(r))
 			}
 		}
 		if in.UnitCost > 0 {
@@ -1582,7 +1587,14 @@ func handleRecordByID(w http.ResponseWriter, r *http.Request) {
 			writeSettledBlock(w, gtitle, "删除")
 			return
 		}
-		if it, e := getItem(id, shopID(r)); e == nil && it.SettledAt != "" {
+		// 先确认这条记录确实属于当前店铺：别家 id、已被别的设备删掉的 id 都按 404 处理。
+		// 之前这里忽略读取错误，会对着不存在的行返回 200 + 一个撤销令牌，客户端误以为删成功。
+		it, err := getItem(id, shopID(r))
+		if err != nil {
+			writeError(w, 404, "记录不存在")
+			return
+		}
+		if it.SettledAt != "" {
 			writeError(w, 409, "这条记录已单独完结，先点「取消完结」再删除")
 			return
 		}
