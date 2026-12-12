@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type auditCapture struct {
@@ -188,6 +190,48 @@ type operationAuditRow struct {
 	CreatedAt  string                 `json:"created_at"`
 }
 
+// auditFilter 根据操作者、操作类型、对象、日期与关键词生成审计查询条件。
+func auditFilter(r *http.Request) (string, []interface{}) {
+	where := "shop_id=?"
+	args := []interface{}{shopID(r)}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
+	action := strings.TrimSpace(r.URL.Query().Get("action"))
+	entity := strings.TrimSpace(r.URL.Query().Get("entity_type"))
+	from := strings.TrimSpace(r.URL.Query().Get("from"))
+	to := strings.TrimSpace(r.URL.Query().Get("to"))
+	if q != "" {
+		where += " AND (summary LIKE ? OR actor LIKE ? OR action LIKE ? OR entity_type LIKE ? OR detail LIKE ?)"
+		like := "%" + q + "%"
+		args = append(args, like, like, like, like, like)
+	}
+	if actor != "" {
+		where += " AND actor LIKE ?"
+		args = append(args, "%"+actor+"%")
+	}
+	if action != "" {
+		where += " AND action LIKE ?"
+		args = append(args, "%"+action+"%")
+	}
+	if entity != "" {
+		where += " AND entity_type=?"
+		args = append(args, entity)
+	}
+	if from != "" {
+		where += " AND created_at>=?"
+		args = append(args, from)
+	}
+	if to != "" {
+		where += " AND created_at<=?"
+		// 日期选择器只传 YYYY-MM-DD；补到当天末尾，避免漏掉下午和晚上的记录。
+		if _, err := time.Parse("2006-01-02", to); err == nil {
+			to += " 23:59:59"
+		}
+		args = append(args, to)
+	}
+	return where, args
+}
+
 // handleOperationsAudit 分页查询经营中心操作审计记录。
 func handleOperationsAudit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -198,14 +242,7 @@ func handleOperationsAudit(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 300 {
 		limit = 100
 	}
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	where := "shop_id=?"
-	args := []interface{}{shopID(r)}
-	if q != "" {
-		where += " AND (summary LIKE ? OR actor LIKE ? OR action LIKE ? OR entity_type LIKE ?)"
-		like := "%" + q + "%"
-		args = append(args, like, like, like, like)
-	}
+	where, args := auditFilter(r)
 	args = append(args, limit)
 	rows, err := db.Query(`SELECT id,actor,action,entity_type,entity_id,summary,detail,created_at
         FROM operation_audit WHERE `+where+` ORDER BY id DESC LIMIT ?`, args...)
@@ -227,6 +264,40 @@ func handleOperationsAudit(w http.ResponseWriter, r *http.Request) {
 		items = append(items, row)
 	}
 	writeJSON(w, map[string]interface{}{"items": items, "limit": limit})
+}
+
+// handleOperationsAuditExport 按当前筛选条件导出审计日志 CSV，最多一万条。
+func handleOperationsAuditExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "方法不允许")
+		return
+	}
+	where, args := auditFilter(r)
+	args = append(args, 10000)
+	rows, err := db.Query(`SELECT id,actor,action,entity_type,entity_id,summary,detail,created_at
+        FROM operation_audit WHERE `+where+` ORDER BY id DESC LIMIT ?`, args...)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取操作审计失败")
+		return
+	}
+	defer rows.Close()
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	setDownloadName(w, "operation-audit.csv", "操作审计.csv")
+	_, _ = w.Write([]byte{0xEF, 0xBB, 0xBF})
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"编号", "时间", "操作者", "操作", "对象类型", "对象编号", "摘要", "详情"})
+	for rows.Next() {
+		var id, entityID int64
+		var actor, action, entityType, summary, detail, createdAt string
+		if err := rows.Scan(&id, &actor, &action, &entityType, &entityID, &summary, &detail, &createdAt); err != nil {
+			return
+		}
+		_ = cw.Write([]string{
+			strconv.FormatInt(id, 10), csvSafe(createdAt), csvSafe(actor), csvSafe(action),
+			csvSafe(entityType), strconv.FormatInt(entityID, 10), csvSafe(summary), csvSafe(detail),
+		})
+	}
+	cw.Flush()
 }
 
 // auditItemChanges 对比记录写入前后的关键字段并生成变更摘要。

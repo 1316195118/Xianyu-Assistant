@@ -377,6 +377,12 @@ export const api = {
   },
   // runBackup 立即生成数据库和附件完整备份。
   runBackup() { return req('/api/backups', { method: 'POST' }) },
+  // previewBackup 在恢复前读取备份与当前账本的记录、联单和附件差异。
+  previewBackup(name) {
+    return req('/api/backups/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    })
+  },
   // restoreBackup 从指定备份恢复数据库和附件。
   restoreBackup(name) {
     return req('/api/backups/restore', {
@@ -583,6 +589,14 @@ export const api = {
     const q = new URLSearchParams(params).toString()
     return req('/api/operations/audit' + (q ? '?' + q : ''))
   },
+  // operationsAuditExportUrl 生成带当前店铺和筛选条件的审计 CSV 下载地址。
+  operationsAuditExportUrl(params = {}) {
+    const p = new URLSearchParams(params)
+    const sid = currentShopId()
+    if (sid) p.set('shop', String(sid))
+    const q = p.toString()
+    return '/api/operations/audit/export' + (q ? '?' + q : '')
+  },
   // operationsQualityTrend 读取经营数据质量评分趋势。
   operationsQualityTrend(days = 84) {
     return req('/api/operations/quality-trend?days=' + encodeURIComponent(days))
@@ -611,6 +625,14 @@ export const api = {
   },
   // operationsLots 读取商品批次、库龄和剩余库存。
   operationsLots() { return req('/api/operations/lots') },
+  // operationsCashflow 读取最近月份采购支出、销售回款和在库资金。
+  operationsCashflow(months = 12) {
+    return req('/api/operations/cashflow?months=' + encodeURIComponent(months))
+  },
+  // operationsSupplierProfit 读取供应商与采购批次的成本和利润归因。
+  operationsSupplierProfit(months = 12) {
+    return req('/api/operations/supplier-profit?months=' + encodeURIComponent(months))
+  },
   // saveLotMeta 保存批次备注、来源等元数据。
   saveLotMeta(payload) {
     return req('/api/operations/lots/meta', {

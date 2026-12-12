@@ -73,9 +73,10 @@ func loadShopItems(sid int64) ([]Item, error) {
 	out := []Item{}
 	for rows.Next() {
 		it, scanErr := scanItem(rows)
-		if scanErr == nil {
-			out = append(out, it)
+		if scanErr != nil {
+			return nil, scanErr
 		}
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }
@@ -193,19 +194,20 @@ func buildOperationsHealth(sid int64) (opsHealth, error) {
 	if err != nil {
 		return opsHealth{}, err
 	}
-	groupedWithBuy := loadGroupedWithBuy(sid)
-	alloc := loadGroupAlloc(sid)
+	groupedWithBuy, err := loadGroupedWithBuyChecked(sid)
+	if err != nil {
+		return opsHealth{}, err
+	}
+	alloc, err := loadGroupAllocChecked(sid)
+	if err != nil {
+		return opsHealth{}, err
+	}
 
 	groupItems := map[int64]bool{}
-	if rows, qerr := db.Query(`SELECT gi.item_id FROM group_items gi
-        JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, sid); qerr == nil {
-		for rows.Next() {
-			var id int64
-			if rows.Scan(&id) == nil {
-				groupItems[id] = true
-			}
-		}
-		rows.Close()
+	groupItems, err = queryItemIDSet(`SELECT DISTINCT gi.item_id FROM group_items gi
+        JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, sid)
+	if err != nil {
+		return opsHealth{}, err
 	}
 
 	pricesByNorm := map[string][]float64{}
@@ -1559,14 +1561,26 @@ func handleOperationsMultiShop(w http.ResponseWriter, r *http.Request) {
 	shops := []shopRef{}
 	for rows.Next() {
 		var s shopRef
-		if rows.Scan(&s.id, &s.name, &s.color) == nil {
-			shops = append(shops, s)
+		if err := rows.Scan(&s.id, &s.name, &s.color); err != nil {
+			rows.Close()
+			writeError(w, http.StatusInternalServerError, "读取店铺失败")
+			return
 		}
+		shops = append(shops, s)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, http.StatusInternalServerError, "读取店铺失败")
+		return
 	}
 	rows.Close()
 	out := []shopRow{}
 	for _, s := range shops {
-		profitRows := computeProductProfit(s.id)
+		profitRows, err := computeProductProfit(s.id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "读取多店利润失败")
+			return
+		}
 		row := shopRow{ID: s.id, Name: s.name, Color: s.color}
 		for _, p := range profitRows {
 			row.Sales += p.Sales
@@ -1578,7 +1592,11 @@ func handleOperationsMultiShop(w http.ResponseWriter, r *http.Request) {
 		if row.Sales > 0 {
 			row.Margin = round2(row.Profit / row.Sales * 100)
 		}
-		items, _ := loadShopItems(s.id)
+		items, err := loadShopItems(s.id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "读取多店费用失败")
+			return
+		}
 		for _, it := range items {
 			if it.Kind != "discarded" && it.SellPrice > 0 && it.SellFee+it.SellWuyouFee <= 0.005 {
 				row.FeePending++

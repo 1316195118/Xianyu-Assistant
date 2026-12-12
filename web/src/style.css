@@ -618,6 +618,22 @@ tbody tr:hover { background: #fbfcfe; }
 .cfg-item .input { width: 90px; }
 .back-head, .back-row { grid-template-columns: 1fr 90px 150px 110px; }
 .data-actions, .import-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.restore-preview {
+  margin-top: 14px; padding: 15px; border: 1px solid color-mix(in srgb, var(--brand-deep) 28%, var(--border));
+  border-radius: 14px; background: linear-gradient(125deg, var(--brand-soft), var(--surface) 58%);
+}
+.restore-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.restore-preview-head > div { min-width: 0; display: grid; gap: 3px; }
+.restore-preview-head b { font-size: calc(14px * var(--fs-scale)); }
+.restore-preview-head small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.restore-preview-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin-top: 12px; }
+.restore-preview-grid > div { min-width: 0; padding: 10px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.restore-preview-grid span, .restore-preview-grid small { display: block; color: var(--text-3); font-size: calc(10.5px * var(--fs-scale)); }
+.restore-preview-grid b { display: block; margin: 2px 0; font-size: calc(20px * var(--fs-scale)); }
+.restore-preview-time { font-size: calc(12px * var(--fs-scale)) !important; line-height: 1.65; word-break: break-all; }
+.restore-preview-warnings { display: grid; gap: 4px; margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: color-mix(in srgb, #d68a00 10%, var(--surface)); color: var(--text-2); }
+.restore-preview-warnings p { margin: 0; font-size: calc(11.5px * var(--fs-scale)); }
+.restore-preview-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 
 /* ---------- 动效 ---------- */
 @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
@@ -652,6 +668,7 @@ tbody tr:hover { background: #fbfcfe; }
   .back-head span:nth-child(3), .back-row span:nth-child(3) { display: none; }
   .backup-config { align-items: stretch; }
   .cfg-item .input { width: 100%; }
+  .restore-preview-grid { grid-template-columns: 1fr 1fr; }
   .form-grid, .form-grid.tight { grid-template-columns: 1fr; }
   .header-inner { padding: 0 var(--gutter); gap: var(--sp-3); }
   .container { padding: 20px var(--gutter) 48px; }

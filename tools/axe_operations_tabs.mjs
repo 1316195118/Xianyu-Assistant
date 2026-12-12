@@ -15,8 +15,10 @@ const tabs = [
   { label: '物流费用', ready: '.transport-import' },
   { label: '服务费核销', ready: '.ops-stats.five, .ops-skeleton, .ops-empty' },
   { label: '归属人对账', ready: '.owner-layout' },
-  { label: '采购批次', ready: '.lot-grid, .ops-empty, .ops-skeleton' },
-  { label: '定价补货', ready: '.pricing-grid, .ops-empty, .ops-skeleton' },
+  { label: '现金流', ready: '.cashflow-age-grid, .ops-empty, .ops-skeleton' },
+  { label: '采购批次', ready: '.lot-grid:visible, .ops-empty:visible, .ops-skeleton' },
+  { label: '批次利润', ready: '.supplier-cards, .ops-stats, .ops-empty, .ops-skeleton' },
+  { label: '定价补货', ready: '.pricing-grid:visible, .ops-empty:visible, .ops-skeleton' },
   { label: '操作审计', ready: '.audit-toolbar' },
   { label: '质量趋势', ready: '.quality-chart, .ops-empty, .ops-skeleton' },
   { label: '多店驾驶舱', ready: '.shop-cockpit, .ops-empty, .ops-skeleton' }

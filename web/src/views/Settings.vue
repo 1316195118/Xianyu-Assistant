@@ -300,6 +300,8 @@ const backupBusy = ref(false)
 const verifyBusy = ref(false)
 const backupMsg = ref(null)
 const backupError = ref('')   // 读取备份状态失败的原因（与「真的没备份」区分开）
+const backupPreview = ref(null)
+const previewBusy = ref(false)
 
 watch(() => [props.focusPanel, props.focusNonce], openFocusedPanel, { immediate: true })
 
@@ -501,18 +503,43 @@ async function runBackupNow() {
     backupMsg.value = { text: '备份失败：' + e.message, ok: false }
   } finally { backupBusy.value = false }
 }
+// previewRestore 读取备份差异，先展示再允许用户确认恢复。
+async function previewRestore(file) {
+  if (previewBusy.value) return
+  previewBusy.value = true
+  backupMsg.value = null
+  try {
+    backupPreview.value = { file, data: await api.previewBackup(file.name) }
+  } catch (e) {
+    backupPreview.value = null
+    backupMsg.value = { text: '备份预览失败：' + e.message, ok: false }
+  } finally {
+    previewBusy.value = false
+  }
+}
+// signedCount 给备份与当前账本的差值补上正负号。
+function signedCount(n) {
+  const value = Number(n) || 0
+  return value > 0 ? `+${value}` : String(value)
+}
 // restoreBackup 二次确认后恢复指定备份并重新加载页面。
 async function restoreBackup(file) {
+  const preview = backupPreview.value?.data
+  const diff = preview
+    ? `备份有 ${preview.backup_items} 条记录、${preview.backup_groups} 个联单、${preview.backup_attachments} 个附件；` +
+      `当前为 ${preview.current_items} 条、${preview.current_groups} 个联单、${preview.current_attachments} 个附件。`
+    : '尚未读取备份差异。'
   const ok = await confirm({
     title: '用这份备份覆盖当前数据？',
     message: file.name,
-    detail: '恢复前会自动把当前数据库与附件备份一份（pre-restore）。恢复过程中请勿操作页面，完成后页面会重新加载。',
-    confirmText: '恢复', danger: true
+    detail: [diff, '恢复前会自动把当前数据库与附件备份一份（pre-restore）。恢复过程中请勿操作页面，完成后页面会重新加载。'],
+    confirmText: '确认恢复', danger: true
   })
   if (!ok) return
   backupBusy.value = true; backupMsg.value = null
   try {
     const r = await api.restoreBackup(file.name)
+    backupPreview.value = null
     emit('notify', `已恢复：${r.items || 0} 条记录、${r.attachments || 0} 个附件，正在重新加载`)
     setTimeout(() => location.reload(), 900)
   } catch (e) {
@@ -1163,13 +1190,34 @@ async function test() {
             <button class="btn btn-sm" @click="loadBackups">重试</button>
           </div>
           <div v-if="backupMsg" class="tip" :class="{ err: !backupMsg.ok }">{{ backupMsg.text }}</div>
+          <div v-if="backupPreview" class="restore-preview" role="region" aria-label="备份恢复预览">
+            <div class="restore-preview-head">
+              <div><b>恢复前预览</b><small class="mono">{{ backupPreview.data.name }}</small></div>
+              <span class="badge" :class="backupPreview.data.warnings.length ? 'badge-buy' : 'badge-ok'"><span class="dot"></span>{{ backupPreview.data.warnings.length ? '需确认差异' : '校验通过' }}</span>
+            </div>
+            <div class="restore-preview-grid">
+              <div><span>交易记录</span><b>{{ backupPreview.data.backup_items }}</b><small>当前 {{ backupPreview.data.current_items }} · 差异 {{ signedCount(backupPreview.data.delta_items) }}</small></div>
+              <div><span>联单</span><b>{{ backupPreview.data.backup_groups }}</b><small>当前 {{ backupPreview.data.current_groups }} · 差异 {{ signedCount(backupPreview.data.delta_groups) }}</small></div>
+              <div><span>截图附件</span><b>{{ backupPreview.data.backup_attachments }}</b><small>当前 {{ backupPreview.data.current_attachments }} · 差异 {{ signedCount(backupPreview.data.delta_attachments) }}</small></div>
+              <div><span>备份生成</span><b class="restore-preview-time">{{ backupPreview.data.created }}</b><small>{{ fmtSize(backupPreview.data.size) }}</small></div>
+            </div>
+            <div v-if="backupPreview.data.warnings.length" class="restore-preview-warnings">
+              <p v-for="warning in backupPreview.data.warnings" :key="warning">{{ warning }}</p>
+            </div>
+            <div class="restore-preview-actions">
+              <button class="btn btn-sm btn-quiet" @click="backupPreview = null">取消</button>
+              <button class="btn btn-sm btn-danger" :disabled="backupBusy" @click="restoreBackup(backupPreview.file)">
+                <span v-if="backupBusy" class="spin"></span>确认恢复这份备份
+              </button>
+            </div>
+          </div>
           <div class="lic-table" v-if="backup.files.length">
             <div class="lic-head back-head"><span>文件名</span><span>大小</span><span>时间</span><span>操作</span></div>
             <div v-for="f in backup.files" :key="f.name" class="lic-row back-row">
               <span class="lic-name mono" :title="f.name">{{ f.name }}</span>
               <span class="muted num">{{ fmtSize(f.size) }}</span>
               <span class="muted">{{ f.created }}</span>
-              <span><a class="link" :href="api.backupUrl(f.name)" :download="f.name">下载</a><a class="link" style="margin-left:10px" @click="restoreBackup(f)">恢复</a><a class="link" style="margin-left:10px;color:var(--up)" @click="deleteBackup(f.name)">删除</a></span>
+              <span><a class="link" :href="api.backupUrl(f.name)" :download="f.name">下载</a><a class="link" style="margin-left:10px" @click="previewRestore(f)">{{ previewBusy ? '读取中…' : '预览恢复' }}</a><a class="link" style="margin-left:10px;color:var(--up)" @click="deleteBackup(f.name)">删除</a></span>
             </div>
           </div>
           <div v-else-if="!backupError" class="empty empty-compact">

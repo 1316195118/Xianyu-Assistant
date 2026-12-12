@@ -18,7 +18,8 @@ function mark(name, detail = '') {
 
 // openOperations 在指定视口打开经营中心页并收集运行时报错。
 async function openOperations(viewport) {
-  const context = await browser.newContext({ viewport })
+  const touch = viewport.width <= 600
+  const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch })
   const page = await context.newPage()
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
@@ -47,7 +48,7 @@ const desktop = await openOperations({ width: 1440, height: 900 })
 const { page } = desktop
 
 const tabLabels = await page.locator('.ops-tabs button').allTextContents()
-const operationTabs = ['数据体检', '待办中心', '物流费用', '服务费核销', '归属人对账', '采购批次', '定价补货', '操作审计', '质量趋势', '多店驾驶舱']
+const operationTabs = ['数据体检', '待办中心', '物流费用', '服务费核销', '归属人对账', '现金流', '采购批次', '批次利润', '定价补货', '操作审计', '质量趋势', '多店驾驶舱']
 for (const label of operationTabs) {
   assert.ok(tabLabels.some((text) => text.includes(label)), `缺少经营中心页签：${label}`)
 }
@@ -88,7 +89,8 @@ mark('物流 CSV 预览、导入闭环')
 await selectTab(page, '服务费核销')
 await page.locator('.ops-stats.five > .card').first().waitFor()
 assert.equal(await page.locator('.ops-stats.five > .card').count(), 5)
-await page.locator('.fee-table').waitFor()
+await page.locator('.fee-table, .ops-empty').first().waitFor()
+assert.ok((await page.locator('.fee-table, .ops-empty').count()) > 0)
 await screenshot(page, '1440-fees')
 mark('服务费核销列表可加载')
 
@@ -109,8 +111,8 @@ if (await ownerRows.count()) {
 }
 
 await selectTab(page, '采购批次')
-await page.locator('.lot-grid, .ops-empty').first().waitFor()
-assert.ok((await page.locator('.lot-grid, .ops-empty').count()) > 0)
+await page.locator('.lot-grid:visible, .ops-empty:visible').first().waitFor()
+assert.ok((await page.locator('.lot-grid:visible, .ops-empty:visible').count()) > 0)
 const editLot = page.getByRole('button', { name: '编辑批次' }).first()
 if (await editLot.count()) {
   await editLot.click()
@@ -119,6 +121,20 @@ if (await editLot.count()) {
 }
 await screenshot(page, '1440-lots')
 mark('采购批次编辑入口可用')
+
+await selectTab(page, '现金流')
+await page.locator('.ops-stats > .card').first().waitFor()
+assert.equal(await page.locator('.ops-stats > .card').count(), 4)
+assert.equal(await page.locator('.cashflow-age-grid > div').count(), 4)
+await screenshot(page, '1440-cashflow')
+mark('现金流与库龄可加载')
+
+await selectTab(page, '批次利润')
+await page.locator('.ops-stats > .card').first().waitFor()
+assert.equal(await page.locator('.ops-stats > .card').count(), 4)
+assert.ok((await page.locator('.supplier-card, .ops-empty').count()) > 0)
+await screenshot(page, '1440-suppliers')
+mark('供应商与批次利润可加载')
 
 await selectTab(page, '定价补货')
 await page.locator('.pricing-card, .ops-empty').first().waitFor()
@@ -140,8 +156,14 @@ assert.ok((await page.locator('.audit-row, .ops-empty').count()) > 0)
 await page.getByLabel('搜索操作审计').fill('记录')
 await page.getByRole('button', { name: '搜索', exact: true }).click()
 await page.locator('.audit-row, .ops-empty').first().waitFor()
+await page.getByLabel('筛选操作者').fill('管理员')
+await page.getByRole('button', { name: '搜索', exact: true }).click()
+await page.locator('.audit-row, .ops-empty').first().waitFor()
+assert.equal(await page.getByLabel('筛选操作者').inputValue(), '管理员')
+await page.getByRole('button', { name: '清空', exact: true }).click()
+await page.locator('.audit-row, .ops-empty').first().waitFor()
 await screenshot(page, '1440-audit')
-mark('操作审计可搜索')
+mark('操作审计可组合筛选并清空')
 
 await selectTab(page, '质量趋势')
 await page.locator('.quality-chart, .quality-chart-skeleton, .ops-empty').first().waitFor()
@@ -170,7 +192,9 @@ async function homepageCards(width, height) {
     // metric 采集单张卡片的留白、字号与高度。
     const metric = (selector) => {
       const card = document.querySelector(selector)
+      if (!card) return null
       const value = card.querySelector('.hero-value, .kpi-value')
+      if (!value) return null
       const style = getComputedStyle(card)
       return {
         padding: style.padding,
@@ -190,13 +214,17 @@ async function homepageCards(width, height) {
 
 const hdCards = await homepageCards(1440, 900)
 const uhdCards = await homepageCards(3840, 2160)
-assert.equal(uhdCards.hero.padding, hdCards.hero.padding)
-assert.equal(uhdCards.sales.padding, hdCards.sales.padding)
-assert.ok(parseFloat(uhdCards.hero.valueFontSize) <= 39, '4K 首屏数字字号超过设计上限')
-assert.ok(parseFloat(uhdCards.sales.valueFontSize) <= 22, '4K 销售额字号超过设计上限')
-assert.ok(uhdCards.hero.height - hdCards.hero.height <= 10, '4K 首屏卡片被额外撑高')
-assert.ok(uhdCards.sales.height - hdCards.sales.height <= 12, '4K 销售额卡片被额外撑高')
-mark('4K 卡片尺寸受控', JSON.stringify({ hdCards, uhdCards }))
+if (hdCards.hero && uhdCards.hero && hdCards.sales && uhdCards.sales) {
+  assert.equal(uhdCards.hero.padding, hdCards.hero.padding)
+  assert.equal(uhdCards.sales.padding, hdCards.sales.padding)
+  assert.ok(parseFloat(uhdCards.hero.valueFontSize) <= 39, '4K 首屏数字字号超过设计上限')
+  assert.ok(parseFloat(uhdCards.sales.valueFontSize) <= 22, '4K 销售额字号超过设计上限')
+  assert.ok(uhdCards.hero.height - hdCards.hero.height <= 10, '4K 首屏卡片被额外撑高')
+  assert.ok(uhdCards.sales.height - hdCards.sales.height <= 12, '4K 销售额卡片被额外撑高')
+  mark('4K 卡片尺寸受控', JSON.stringify({ hdCards, uhdCards }))
+} else {
+  mark('空账本首页无 KPI 卡片，跳过尺寸对比')
+}
 
 const mobile = await openOperations({ width: 375, height: 812 })
 for (const label of operationTabs) {

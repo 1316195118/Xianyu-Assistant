@@ -60,6 +60,20 @@ func TestBackupZipAndRestore(t *testing.T) {
 		t.Fatalf("备份包缺少附件，实际内容：%v", names)
 	}
 
+	// 恢复前预览必须给出备份与当前库的差异，但不改变任何数据。
+	w = doExtrasReq(h, "POST", "/api/backups/preview", map[string]interface{}{"name": created.Name})
+	if w.Code != 200 {
+		t.Fatalf("备份预览失败 %d：%s", w.Code, w.Body.String())
+	}
+	var preview BackupPreview
+	if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.BackupItems != 1 || preview.BackupAttachments != 1 ||
+		preview.CurrentItems != 1 || preview.CurrentAttachments != 1 {
+		t.Fatalf("备份预览计数不正确：%+v", preview)
+	}
+
 	// 破坏现场：删记录、删附件
 	if _, err := db.Exec(`DELETE FROM items`); err != nil {
 		t.Fatal(err)

@@ -99,7 +99,9 @@ func handleOperationsTodos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saveQualitySnapshot(sid, health)
-	items := append([]opsIssue(nil), health.Issues...)
+	// 保持 JSON 数组语义：即使没有待办，前端也始终能安全读取 length。
+	items := make([]opsIssue, 0, len(health.Issues))
+	items = append(items, health.Issues...)
 
 	syncError := strings.TrimSpace(gfGet(gfKeySyncErr, sid))
 	lastSync := strings.TrimSpace(gfGet(gfKeyLast, sid))

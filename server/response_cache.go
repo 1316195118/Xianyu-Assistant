@@ -125,11 +125,11 @@ func (w *responseCapture) Write(p []byte) (int, error) {
 // cachedGET 为只读 GET 请求增加短时内存缓存和并发请求合并。
 func cachedGET(ttl time.Duration, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("Cache-Control") == "no-cache" {
+		if r.Method != http.MethodGet || cacheControlBypassesRead(r.Header.Values("Cache-Control")) {
 			next(w, r)
 			return
 		}
-		key := strconv.FormatInt(shopID(r), 10) + "\n" + r.URL.RequestURI()
+		key := responseCacheAccessScope(r) + "\n" + r.URL.RequestURI()
 		now := time.Now()
 		if hit, ok := apiReadCache.get(key, now); ok {
 			copyHeaders(w.Header(), hit.header)
@@ -201,6 +201,37 @@ func cachedGET(ttl time.Duration, next http.HandlerFunc) http.HandlerFunc {
 		close(flight.done)
 		apiReadCache.mu.Unlock()
 	}
+}
+
+// responseCacheAccessScope 生成缓存权限边界。全局管理员与店铺会话即使当前店铺编号相同，
+// 也可能因 all=1 读到不同数据集，必须使用不同的缓存键。
+func responseCacheAccessScope(r *http.Request) string {
+	sid := strconv.FormatInt(shopID(r), 10)
+	if c, err := r.Cookie(authCookie); err == nil {
+		if ok, role, shop := verifyTokenFull(c.Value); ok && role == "admin" && shop == 0 {
+			return "global:" + sid
+		}
+	}
+	// 无密码部署没有会话，但应用把本机访问者视为全局管理员；生产库存在时才做这项查询，
+	// 兼容不初始化数据库的缓存单元测试。
+	if db != nil && isGlobalAdmin(r) {
+		return "global:" + sid
+	}
+	return "shop:" + sid
+}
+
+// cacheControlBypassesRead 按逗号拆分请求的 Cache-Control，识别 no-cache/no-store，
+// 避免因为与 max-age 等指令组合而绕过强制刷新。
+func cacheControlBypassesRead(values []string) bool {
+	for _, value := range values {
+		for _, directive := range strings.Split(value, ",") {
+			switch strings.ToLower(strings.TrimSpace(directive)) {
+			case "no-cache", "no-store":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // copyHeaders 将缓存的响应头复制到实际响应。

@@ -466,6 +466,143 @@ func validateBackupDB(path string) error {
 	return nil
 }
 
+// BackupPreview 是一次恢复前的只读差异摘要，帮助用户确认备份是否选错。
+type BackupPreview struct {
+	Name               string   `json:"name"`
+	Kind               string   `json:"kind"`
+	Size               int64    `json:"size"`
+	Created            string   `json:"created"`
+	BackupItems        int      `json:"backup_items"`
+	BackupGroups       int      `json:"backup_groups"`
+	BackupAttachments  int      `json:"backup_attachments"`
+	CurrentItems       int      `json:"current_items"`
+	CurrentGroups      int      `json:"current_groups"`
+	CurrentAttachments int      `json:"current_attachments"`
+	DeltaItems         int      `json:"delta_items"`
+	DeltaGroups        int      `json:"delta_groups"`
+	DeltaAttachments   int      `json:"delta_attachments"`
+	Warnings           []string `json:"warnings"`
+}
+
+// countBackupTable 读取备份库中的表行数；旧版备份没有联单表时按零处理。
+func countBackupTable(d *sql.DB, table string, optional bool) (int, error) {
+	var n int
+	err := d.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n)
+	if err != nil && optional {
+		return 0, nil
+	}
+	return n, err
+}
+
+// countRegularFiles 统计目录第一层的普通文件数，子目录不纳入附件数量。
+func countRegularFiles(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			n++
+		}
+	}
+	return n
+}
+
+// backupPreviewFor 解包并校验指定备份，只读取统计信息，不修改当前数据库或附件。
+func backupPreviewFor(name string) (BackupPreview, error) {
+	src := filepath.Join(backupDir(), name)
+	info, err := os.Stat(src)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	tmpDir, err := os.MkdirTemp("", "xy-preview-*")
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+	backupDB, attDir, err := extractBackup(src, tmpDir)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	if err := validateBackupDB(backupDB); err != nil {
+		return BackupPreview{}, err
+	}
+	d, err := openSQLiteReadOnly(backupDB)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	backupItems, err := countBackupTable(d, "items", false)
+	if err != nil {
+		d.Close()
+		return BackupPreview{}, err
+	}
+	backupGroups, _ := countBackupTable(d, "link_groups", true)
+	d.Close()
+
+	currentItems, err := countBackupTable(db, "items", false)
+	if err != nil {
+		return BackupPreview{}, err
+	}
+	currentGroups, _ := countBackupTable(db, "link_groups", true)
+	kind := "zip"
+	if strings.HasSuffix(name, ".db") {
+		kind = "db"
+	}
+	p := BackupPreview{
+		Name: name, Kind: kind, Size: info.Size(),
+		Created:            info.ModTime().Format("2006-01-02 15:04:05"),
+		BackupItems:        backupItems,
+		BackupGroups:       backupGroups,
+		BackupAttachments:  countRegularFiles(attDir),
+		CurrentItems:       currentItems,
+		CurrentGroups:      currentGroups,
+		CurrentAttachments: countRegularFiles(attachmentsDir()),
+	}
+	p.DeltaItems = p.BackupItems - p.CurrentItems
+	p.DeltaGroups = p.BackupGroups - p.CurrentGroups
+	p.DeltaAttachments = p.BackupAttachments - p.CurrentAttachments
+	p.Warnings = []string{}
+	if p.Kind == "db" {
+		p.Warnings = append(p.Warnings, "这是旧版仅数据库备份，恢复后不会带回订单截图附件。")
+	}
+	if p.BackupItems == 0 {
+		p.Warnings = append(p.Warnings, "备份里没有交易记录，恢复后会得到空账本。")
+	}
+	if p.DeltaItems < 0 {
+		p.Warnings = append(p.Warnings, "备份比当前账本少记录，请确认不是选错旧版本。")
+	}
+	return p, nil
+}
+
+// handleBackupPreview 在恢复前展示备份与当前库的记录、联单和附件差异。
+func handleBackupPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSONBody(w, r, &in, 4096) {
+		return
+	}
+	if !validBackupName(in.Name) {
+		writeError(w, http.StatusBadRequest, "无效文件名")
+		return
+	}
+	p, err := backupPreviewFor(in.Name)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeError(w, http.StatusNotFound, "备份不存在")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "这份备份不能用于恢复："+err.Error())
+		return
+	}
+	writeJSON(w, p)
+}
+
 // handleBackupRestore：POST /api/backups/restore {name}
 //
 // 步骤：校验备份可用 → 先给当前状态做一份 pre-restore 备份 → 关闭连接

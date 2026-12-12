@@ -275,7 +275,11 @@ func handleTodoCount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "方法不允许")
 		return
 	}
-	rows := computeProductProfit(shopID(r))
+	rows, err := computeProductProfit(shopID(r))
+	if err != nil {
+		writeError(w, 500, "读取待办数量失败")
+		return
+	}
 	count := 0
 	for _, row := range rows {
 		count += row.Unlinked

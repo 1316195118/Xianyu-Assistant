@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { api } from '../api'
+import { api, downloadFile } from '../api'
 import { fmtMoney, fmtNum, shortTime } from '../utils'
 import { switchShop } from '../shopStore'
 import AlipayImport from '../components/AlipayImport.vue'
@@ -23,7 +23,9 @@ const tabs = computed(() => {
     { key: 'transport', label: '物流费用', icon: 'M3 7h11v10H3zM14 10h4l3 3v4h-7zM6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z' },
     { key: 'fees', label: '服务费核销', icon: 'M20 12V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h6M16 3v18M8 8h4M8 12h3' },
     { key: 'owners', label: '归属人对账', icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6' },
+    { key: 'cashflow', label: '现金流', icon: 'M3 7h18M5 7V5h14v2M5 12h18v7H5zM8 15h3' },
     { key: 'lots', label: '采购批次', icon: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8' },
+    { key: 'suppliers', label: '批次利润', icon: 'M4 19V9M10 19V5M16 19v-7M22 19H2M6 9l4-4 4 5 5-6' },
     { key: 'pricing', label: '定价补货', icon: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6' },
     { key: 'audit', label: '操作审计', icon: 'M12 8v5l3 2M21 12a9 9 0 1 1-3-6.7M21 3v6h-6' },
     { key: 'quality', label: '质量趋势', icon: 'M3 3v18h18M7 15l3-4 3 2 4-6' }
@@ -37,6 +39,8 @@ const transport = ref(null)
 const fees = ref(null)
 const ownerBook = ref(null)
 const lots = ref(null)
+const cashflow = ref(null)
+const supplierProfit = ref(null)
 const pricing = ref(null)
 const multi = ref(null)
 const todoCenter = ref(null)
@@ -47,7 +51,15 @@ const errors = ref({})
 const alipayOpen = ref(false)
 const auditQuery = ref('')
 const auditLimit = ref(100)
+const auditActor = ref('')
+const auditAction = ref('')
+const auditEntity = ref('')
+const auditFrom = ref('')
+const auditTo = ref('')
 const expandedAuditId = ref(0)
+const cashflowMonths = ref(12)
+const supplierMonths = ref(12)
+const supplierQuery = ref('')
 
 const tabLabel = computed(() => tabs.value.find((x) => x.key === tab.value)?.label || '经营中心')
 const isBusy = computed(() => !!loading.value[tab.value])
@@ -126,6 +138,34 @@ async function loadLots() {
   }
 }
 
+// loadCashflow 读取最近月份采购支出、销售回款和在库资金。
+async function loadCashflow(force = false) {
+  if (loading.value.cashflow && !force) return
+  loading.value = { ...loading.value, cashflow: true }
+  errors.value = { ...errors.value, cashflow: '' }
+  try {
+    cashflow.value = await api.operationsCashflow(cashflowMonths.value)
+  } catch (e) {
+    errors.value = { ...errors.value, cashflow: e.message || '现金流加载失败' }
+  } finally {
+    loading.value = { ...loading.value, cashflow: false }
+  }
+}
+
+// loadSupplierProfit 读取供应商与采购批次的库存、回款和利润归因。
+async function loadSupplierProfit(force = false) {
+  if (loading.value.suppliers && !force) return
+  loading.value = { ...loading.value, suppliers: true }
+  errors.value = { ...errors.value, suppliers: '' }
+  try {
+    supplierProfit.value = await api.operationsSupplierProfit(supplierMonths.value)
+  } catch (e) {
+    errors.value = { ...errors.value, suppliers: e.message || '批次利润加载失败' }
+  } finally {
+    loading.value = { ...loading.value, suppliers: false }
+  }
+}
+
 const targetMargin = ref(25)
 const pricingQuery = ref('')
 // loadPricing 读取基于库存成本和目标毛利的定价建议。
@@ -170,18 +210,52 @@ async function loadTodoCenter() {
   }
 }
 
-// loadAudit 按关键词和条数读取操作审计记录。
+// auditParams 汇总当前审计筛选条件，空值不发送给服务端。
+function auditParams() {
+  const params = {
+    q: auditQuery.value.trim(),
+    actor: auditActor.value.trim(),
+    action: auditAction.value.trim(),
+    entity_type: auditEntity.value,
+    from: auditFrom.value,
+    to: auditTo.value
+  }
+  return Object.fromEntries(Object.entries(params).filter(([, value]) => value))
+}
+const auditHasFilters = computed(() => Object.keys(auditParams()).length > 0)
+// resetAuditFilters 清空全部筛选条件并重新读取最近审计记录。
+function resetAuditFilters() {
+  auditQuery.value = ''
+  auditActor.value = ''
+  auditAction.value = ''
+  auditEntity.value = ''
+  auditFrom.value = ''
+  auditTo.value = ''
+  expandedAuditId.value = 0
+  loadAudit()
+}
+// loadAudit 按关键词、人员、操作、对象和日期读取操作审计记录。
 async function loadAudit() {
   if (loading.value.audit) return
   loading.value = { ...loading.value, audit: true }
   errors.value = { ...errors.value, audit: '' }
   try {
-    const r = await api.operationsAudit({ limit: auditLimit.value, q: auditQuery.value.trim() })
+    const r = await api.operationsAudit({ ...auditParams(), limit: auditLimit.value })
     auditRows.value = r.items || []
   } catch (e) {
     errors.value = { ...errors.value, audit: e.message || '操作审计加载失败' }
   } finally {
     loading.value = { ...loading.value, audit: false }
+  }
+}
+// exportAudit 导出当前筛选后的审计日志 CSV。
+async function exportAudit() {
+  try {
+    const stamp = new Date().toISOString().slice(0, 10)
+    await downloadFile(api.operationsAuditExportUrl(auditParams()), `操作审计-${stamp}.csv`)
+    emit('notify', '操作审计已导出')
+  } catch (e) {
+    emit('notify', e.message || '审计导出失败', true)
   }
 }
 
@@ -201,7 +275,8 @@ async function loadQualityTrend() {
 
 const loaders = {
   health: loadHealth, transport: loadTransport, fees: loadFees,
-  todo: loadTodoCenter, owners: loadOwnerBook, lots: loadLots, pricing: loadPricing,
+  todo: loadTodoCenter, owners: loadOwnerBook, cashflow: loadCashflow,
+  lots: loadLots, suppliers: loadSupplierProfit, pricing: loadPricing,
   audit: loadAudit, quality: loadQualityTrend, multi: loadMulti
 }
 // ensureTab 在页签首次打开时按需加载对应数据。
@@ -224,6 +299,8 @@ watch(() => props.refreshKey, () => {
   fees.value = null
   ownerBook.value = null
   lots.value = null
+  cashflow.value = null
+  supplierProfit.value = null
   pricing.value = null
   multi.value = null
   todoCenter.value = null
@@ -301,11 +378,23 @@ function auditValue(value) {
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
-// searchAudit 按当前关键词和数量重新查询审计记录。
+// searchAudit 按当前关键词、人员、操作、对象和日期重新查询审计记录。
 function searchAudit() {
   expandedAuditId.value = 0
   loadAudit()
 }
+const cashflowRows = computed(() => [...(cashflow.value?.items || [])].reverse())
+const cashflowPeak = computed(() => Math.max(
+  1,
+  ...cashflowRows.value.flatMap((row) => [Number(row.purchase_outflow) || 0, Number(row.sales_inflow) || 0])
+))
+const shownSupplierBatches = computed(() => {
+  const q = supplierQuery.value.trim().toLowerCase()
+  if (!q) return supplierProfit.value?.batches || []
+  return (supplierProfit.value?.batches || []).filter((row) =>
+    [row.product, row.batch_no, row.supplier, row.order_no].some((value) => String(value || '').toLowerCase().includes(q))
+  )
+})
 const qualityPoints = computed(() => qualityTrend.value?.items || [])
 const qualityStats = computed(() => {
   const points = qualityPoints.value
@@ -878,6 +967,121 @@ function openShop(row) {
       </div>
     </section>
 
+    <section v-else-if="tab === 'cashflow'" class="ops-section">
+      <div class="ops-section-head">
+        <div><h3>现金流与资金占用</h3><p>采购支出和销售回款按实际发生时间看，利润口径仍由账本统一计算。</p></div>
+        <div class="ops-actions">
+          <select v-model.number="cashflowMonths" class="select" aria-label="现金流统计月份" @change="loadCashflow(true)">
+            <option :value="6">最近 6 个月</option>
+            <option :value="12">最近 12 个月</option>
+            <option :value="24">最近 24 个月</option>
+          </select>
+          <button class="btn btn-sm btn-quiet" @click="loadCashflow(true)">刷新</button>
+        </div>
+      </div>
+      <template v-if="cashflow">
+        <div class="ops-stats">
+          <div class="card"><span>销售回款</span><b class="num pos">{{ money(cashflow.summary.inflow) }}</b><small>{{ cashflow.summary.range_start }} 至 {{ cashflow.summary.range_end }}</small></div>
+          <div class="card"><span>采购支出</span><b class="num neg">{{ money(cashflow.summary.outflow) }}</b><small>买价 + 买入运费</small></div>
+          <div class="card"><span>净现金流</span><b class="num" :class="cashflow.summary.net >= 0 ? 'pos' : 'neg'">{{ money(cashflow.summary.net) }}</b><small>回款 − 采购支出</small></div>
+          <div class="card"><span>当前在库资金</span><b class="num">{{ money(cashflow.summary.holding) }}</b><small>{{ cashflow.summary.stock_lots }} 个批次仍有库存</small></div>
+        </div>
+        <div class="card ops-table-card cashflow-table">
+          <div class="ops-table-head"><h3>月度收支</h3><span class="muted">金额按发生月归档，最新在前</span></div>
+          <div class="ops-table-scroll" role="region" aria-label="月度现金流，可横向滚动" tabindex="0">
+            <table class="ops-table">
+              <thead><tr><th>月份</th><th class="ta-r">采购支出</th><th class="ta-r">销售回款</th><th class="ta-r">净现金流</th><th>资金走势</th><th>笔数</th></tr></thead>
+              <tbody>
+                <tr v-for="row in cashflowRows" :key="row.month">
+                  <td><b>{{ row.month }}</b></td>
+                  <td class="ta-r num">{{ money(row.purchase_outflow) }}</td>
+                  <td class="ta-r num">{{ money(row.sales_inflow) }}</td>
+                  <td class="ta-r num" :class="row.net_cashflow >= 0 ? 'pos' : 'neg'">{{ money(row.net_cashflow) }}</td>
+                  <td>
+                    <div class="cashflow-bar-pair" aria-hidden="true">
+                      <i class="in" :style="{ width: Math.max(1, Number(row.sales_inflow) / cashflowPeak * 100) + '%' }"></i>
+                      <i class="out" :style="{ width: Math.max(1, Number(row.purchase_outflow) / cashflowPeak * 100) + '%' }"></i>
+                    </div>
+                  </td>
+                  <td><small>进 {{ row.purchase_count }} · 销 {{ row.sales_count }}</small></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card cashflow-ageing">
+          <div class="ops-table-head"><h3>在库资金库龄</h3><span class="muted">只统计尚未售出部分</span></div>
+          <div class="cashflow-age-grid">
+            <div><span>0–30 天</span><b class="num">{{ money(cashflow.summary.holding_30) }}</b><i class="good"></i></div>
+            <div><span>31–60 天</span><b class="num">{{ money(cashflow.summary.holding_60) }}</b><i class="info"></i></div>
+            <div><span>61–90 天</span><b class="num">{{ money(cashflow.summary.holding_90) }}</b><i class="warn"></i></div>
+            <div><span>90 天以上</span><b class="num">{{ money(cashflow.summary.holding_old) }}</b><i class="bad"></i></div>
+          </div>
+        </div>
+      </template>
+    </section>
+
+    <section v-else-if="tab === 'suppliers'" class="ops-section">
+      <div class="ops-section-head">
+        <div><h3>供应商与批次利润</h3><p>把采购批次、供应商、库存成本和可归因卖单放在一起，识别真正赚钱的货源。</p></div>
+        <div class="ops-actions">
+          <select v-model="supplierMonths" class="select" aria-label="批次利润统计周期" @change="loadSupplierProfit(true)">
+            <option value="3">最近 3 个月</option>
+            <option value="6">最近 6 个月</option>
+            <option value="12">最近 12 个月</option>
+            <option value="all">全部历史</option>
+          </select>
+          <button class="btn btn-sm btn-quiet" @click="loadSupplierProfit(true)">刷新</button>
+        </div>
+      </div>
+      <template v-if="supplierProfit">
+        <div class="ops-stats">
+          <div class="card"><span>供应商</span><b>{{ supplierProfit.summary.suppliers }}</b><small>{{ supplierProfit.summary.batches }} 个采购批次</small></div>
+          <div class="card"><span>批次回款</span><b class="num">{{ money(supplierProfit.summary.revenue) }}</b><small>已归因卖单成交价</small></div>
+          <div class="card"><span>批次利润</span><b class="num" :class="supplierProfit.summary.profit >= 0 ? 'pos' : 'neg'">{{ money(supplierProfit.summary.profit) }}</b><small>成交价 − 成本 − 运费 − 服务费</small></div>
+          <div class="card"><span>在库占用</span><b class="num">{{ money(supplierProfit.summary.holding) }}</b><small>{{ supplierProfit.summary.active_batches }} 批仍在库</small></div>
+        </div>
+        <div v-if="supplierProfit.suppliers.length" class="supplier-cards">
+          <article v-for="row in supplierProfit.suppliers" :key="row.supplier" class="card supplier-card">
+            <div class="supplier-card-head"><b>{{ row.supplier }}</b><span class="num" :class="row.profit >= 0 ? 'pos' : 'neg'">{{ money(row.profit) }}</span></div>
+            <div class="supplier-kpis">
+              <div><span>批次</span><b>{{ row.batch_count }}</b></div>
+              <div><span>回款</span><b class="num">{{ money(row.revenue) }}</b></div>
+              <div><span>占用</span><b class="num">{{ money(row.remaining_cost) }}</b></div>
+              <div><span>利润率</span><b>{{ row.margin.toFixed(1) }}%</b></div>
+            </div>
+            <small>仍有 {{ row.active_batches }} 批库存 · 库存平均库龄 {{ row.avg_holding_days }} 天</small>
+          </article>
+        </div>
+        <div class="card ops-table-card">
+          <div class="ops-table-head supplier-table-head"><h3>批次利润明细</h3><input v-model="supplierQuery" class="input supplier-search" placeholder="搜索商品、批次、供应商或订单号" aria-label="搜索采购批次" /></div>
+          <div v-if="shownSupplierBatches.length" class="ops-table-scroll" role="region" aria-label="采购批次利润明细，可横向滚动" tabindex="0">
+            <table class="ops-table batch-profit-table">
+              <thead><tr><th>商品 / 批次</th><th>供应商</th><th>采购时间</th><th class="ta-r">落地成本</th><th class="ta-r">剩余占用</th><th class="ta-r">回款</th><th class="ta-r">利润</th><th class="ta-r">利润率</th><th>卖单</th></tr></thead>
+              <tbody>
+                <tr v-for="row in shownSupplierBatches" :key="row.id">
+                  <td><button class="table-link" @click="emit('goto-record', row.id)">{{ row.product }}</button><small>{{ row.batch_no }} · {{ row.order_no || '无采购单号' }}</small></td>
+                  <td>{{ row.supplier }}</td>
+                  <td>{{ shortTime(row.buy_time) }}<small>{{ row.age_days }} 天</small></td>
+                  <td class="ta-r num">{{ money(row.landed_cost) }}</td>
+                  <td class="ta-r num">{{ money(row.remaining_cost) }}</td>
+                  <td class="ta-r num">{{ money(row.revenue) }}</td>
+                  <td class="ta-r num" :class="row.profit >= 0 ? 'pos' : 'neg'">{{ money(row.profit) }}</td>
+                  <td class="ta-r">{{ row.margin.toFixed(1) }}%</td>
+                  <td>{{ row.sales_count }} 笔<small>剩余 {{ row.remaining_qty }} 件</small></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="ops-empty compact">
+            <b>{{ supplierProfit.batches.length ? '没有匹配的采购批次' : '当前周期还没有采购批次' }}</b>
+            <p>{{ supplierProfit.batches.length ? '可调整周期或搜索条件；未标注供应商的批次会单独汇总。' : '先录入或同步买进单，再按供应商和批次查看利润。' }}</p>
+          </div>
+        </div>
+        <p v-if="supplierProfit.summary.unattributed_sales" class="supplier-coverage">另有 {{ supplierProfit.summary.unattributed_sales }} 笔卖单没有唯一采购批次来源，未计入供应商利润，避免错误归因。</p>
+      </template>
+    </section>
+
     <section v-else-if="tab === 'lots'" class="ops-section">
       <div class="ops-section-head">
         <div><h3>采购批次与库龄</h3><p>按现有买单、卖单和联单分摊派生剩余成本，不改变成本规则。</p></div>
@@ -889,7 +1093,7 @@ function openShop(row) {
         <div class="card"><span>当前占用</span><b class="num">{{ money(lots.summary.remaining) }}</b><small>未售出部分</small></div>
         <div class="card"><span>90 天以上</span><b class="num neg">{{ money(lots.summary.old_remaining) }}</b><small>建议优先清库</small></div>
       </div>
-      <div v-if="lots" class="lot-grid">
+      <div v-if="lots && lots.items.length" class="lot-grid">
         <article v-for="row in lots.items" :key="row.id" class="card lot-card" :class="{ sold: row.sold_out }">
           <div class="lot-head"><span class="ops-status" :class="ageClass(row.age_days)">{{ row.age_band }}</span><span class="muted">{{ row.age_days }} 天</span></div>
           <h3>{{ row.product }}</h3>
@@ -917,7 +1121,7 @@ function openShop(row) {
         <div class="pricing-controls"><label>目标利润率 <b>{{ targetMargin }}%</b></label><input v-model.number="targetMargin" aria-label="目标利润率" type="range" min="5" max="60" step="1" @change="loadPricing(true)" /></div>
       </div>
       <div v-if="pricing" class="pricing-note card"><span>计算口径</span><p>{{ pricing.assumption }}</p><input v-model="pricingQuery" class="input" placeholder="搜索商品" /></div>
-      <div v-if="pricing" class="pricing-grid">
+      <div v-if="pricing && shownPricing.length" class="pricing-grid">
         <article v-for="row in shownPricing" :key="row.norm" class="card pricing-card" :class="{ restock: row.restock }">
           <div class="pricing-head"><span v-if="row.restock" class="ops-status good">建议补货</span><span v-else class="ops-status info">{{ row.sales }} 单历史</span><span class="muted">库龄 {{ row.stock_age_days }} 天</span></div>
           <h3>{{ row.product }}</h3>
@@ -938,26 +1142,40 @@ function openShop(row) {
     <section v-else-if="tab === 'audit'" class="ops-section" aria-live="polite">
       <div class="ops-section-head">
         <div><h3>长期操作审计</h3><p>保留新增、修改、删除和关键金额变化，便于多人协作时追溯。</p></div>
-        <button class="btn btn-sm btn-quiet" :disabled="loading.audit" @click="loadAudit"><span v-if="loading.audit" class="spin"></span>{{ loading.audit ? '读取中…' : '刷新记录' }}</button>
+        <div class="ops-actions">
+          <button class="btn btn-sm btn-quiet" :disabled="loading.audit" @click="loadAudit"><span v-if="loading.audit" class="spin"></span>{{ loading.audit ? '读取中…' : '刷新记录' }}</button>
+          <button class="btn btn-sm" @click="exportAudit">导出 CSV</button>
+        </div>
       </div>
       <form class="card audit-toolbar" @submit.prevent="searchAudit">
         <label class="audit-search">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
-          <input v-model="auditQuery" class="input" placeholder="搜索操作者、操作内容或实体类型" aria-label="搜索操作审计" />
+          <input v-model="auditQuery" class="input" placeholder="搜索摘要、人员、操作或变更详情" aria-label="搜索操作审计" />
         </label>
         <select v-model.number="auditLimit" class="select" aria-label="显示条数" @change="loadAudit">
           <option :value="50">最近 50 条</option>
           <option :value="100">最近 100 条</option>
           <option :value="300">最近 300 条</option>
         </select>
-        <button class="btn btn-primary" :disabled="loading.audit" type="submit">搜索</button>
+        <div class="audit-form-actions">
+          <button class="btn btn-primary" :disabled="loading.audit" type="submit">搜索</button>
+          <button class="btn btn-quiet" type="button" :disabled="loading.audit || !auditHasFilters" @click="resetAuditFilters">清空</button>
+        </div>
+        <div class="audit-filter-grid">
+          <label><span>操作者</span><input v-model="auditActor" class="input" placeholder="例如：管理员" aria-label="筛选操作者" /></label>
+          <label><span>操作</span><input v-model="auditAction" class="input" placeholder="例如：修改记录" aria-label="筛选操作类型" /></label>
+          <label><span>对象</span><select v-model="auditEntity" class="select" aria-label="筛选审计对象"><option value="">全部对象</option><option value="record">交易记录</option><option value="group">联单</option><option value="operations">经营数据</option><option value="settings">设置</option><option value="sync">同步</option><option value="bill_import">账单导入</option><option value="dataset">数据</option><option value="system">系统</option></select></label>
+          <label><span>开始日期</span><input v-model="auditFrom" class="input" type="date" aria-label="审计开始日期" /></label>
+          <label><span>结束日期</span><input v-model="auditTo" class="input" type="date" aria-label="审计结束日期" /></label>
+        </div>
       </form>
       <div v-if="loading.audit && !auditRows.length" class="ops-skeleton">
         <div v-for="i in 4" :key="'audit-skel-' + i" class="card skeleton ops-skel"></div>
       </div>
       <div v-else-if="!auditRows.length" class="card ops-empty">
-        <span class="ops-empty-ico">录</span><b>{{ auditQuery ? '没有匹配的审计记录' : '暂时还没有写操作' }}</b>
-        <p>{{ auditQuery ? '换个关键词，或清空搜索后再看。' : '修改订单、联单、批次或设置后，会自动记录在这里。' }}</p>
+        <span class="ops-empty-ico">录</span><b>{{ auditHasFilters ? '没有匹配的审计记录' : '暂时还没有写操作' }}</b>
+        <p>{{ auditHasFilters ? '调整人员、对象或日期条件，也可以清空筛选后再看。' : '修改订单、联单、批次或设置后，会自动记录在这里。' }}</p>
+        <button v-if="auditHasFilters" class="btn btn-sm btn-quiet" type="button" @click="resetAuditFilters">清空筛选</button>
       </div>
       <div v-else class="audit-list">
         <article v-for="row in auditRows" :key="row.id" class="card audit-row" :class="{ open: expandedAuditId === row.id }">
@@ -1031,7 +1249,7 @@ function openShop(row) {
       <div v-if="multi && !multi.items.length" class="card ops-empty"><b>还没有店铺</b></div>
     </section>
 
-    <div v-if="isBusy && !((tab === 'health' && health) || (tab === 'todo' && todoCenter) || (tab === 'transport' && transport) || (tab === 'fees' && fees) || (tab === 'owners' && ownerBook) || (tab === 'lots' && lots) || (tab === 'pricing' && pricing) || (tab === 'audit' && auditRows.length) || (tab === 'quality' && qualityTrend) || (tab === 'multi' && multi))" class="card ops-loading"><span class="spin"></span><span>正在加载{{ tabLabel }}…</span></div>
+    <div v-if="isBusy && !((tab === 'health' && health) || (tab === 'todo' && todoCenter) || (tab === 'transport' && transport) || (tab === 'fees' && fees) || (tab === 'owners' && ownerBook) || (tab === 'cashflow' && cashflow) || (tab === 'lots' && lots) || (tab === 'suppliers' && supplierProfit) || (tab === 'pricing' && pricing) || (tab === 'audit' && auditRows.length) || (tab === 'quality' && qualityTrend) || (tab === 'multi' && multi))" class="card ops-loading"><span class="spin"></span><span>正在加载{{ tabLabel }}…</span></div>
 
     <AlipayImport v-if="alipayOpen" @close="alipayOpen = false" @notify="(...args) => emit('notify', ...args)" @refresh="onAlipayRefresh" />
   </div>
@@ -1262,6 +1480,31 @@ html[data-theme="dark"] .lv-warn .health-dot { background: #fbbf24; box-shadow: 
 .statement-history > div > div { padding: 6px 0; display: flex; justify-content: space-between; border-bottom: 1px dashed var(--border); font-size: calc(11.5px * var(--fs-scale)); }
 .statement-history p { margin: 0; font-size: calc(12px * var(--fs-scale)); }
 .statement-foot { margin-top: 20px; padding-top: 11px; border-top: 1px solid var(--border); color: var(--text-3); font-size: calc(10.5px * var(--fs-scale)); text-align: center; }
+.cashflow-bar-pair { display: grid; gap: 4px; min-width: 120px; }
+.cashflow-bar-pair i { display: block; height: 7px; min-width: 3px; border-radius: 999px; }
+.cashflow-bar-pair .in { background: linear-gradient(90deg, var(--down), color-mix(in srgb, var(--down) 58%, var(--surface))); }
+.cashflow-bar-pair .out { background: linear-gradient(90deg, #d68a00, color-mix(in srgb, #d68a00 54%, var(--surface))); }
+.cashflow-ageing { padding-bottom: 14px; }
+.cashflow-age-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0 16px; }
+.cashflow-age-grid > div { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2); display: grid; gap: 4px; }
+.cashflow-age-grid span { color: var(--text-3); font-size: calc(10.5px * var(--fs-scale)); }
+.cashflow-age-grid b { font-size: calc(17px * var(--fs-scale)); overflow-wrap: anywhere; }
+.cashflow-age-grid i { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--border); }
+.cashflow-age-grid i.good { background: var(--down); }
+.cashflow-age-grid i.info { background: var(--blue); }
+.cashflow-age-grid i.warn { background: #d68a00; }
+.cashflow-age-grid i.bad { background: var(--up); }
+.supplier-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.supplier-card { padding: 15px; display: grid; gap: 11px; }
+.supplier-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.supplier-card-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.supplier-card-head span { flex: 0 0 auto; font-size: calc(18px * var(--fs-scale)); font-weight: 800; }
+.supplier-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.supplier-kpis > div { min-width: 0; padding: 8px; border-radius: 9px; background: var(--surface-2); display: grid; gap: 2px; }
+.supplier-kpis span, .supplier-card > small { color: var(--text-3); font-size: calc(10px * var(--fs-scale)); }
+.supplier-kpis b { font-size: calc(12px * var(--fs-scale)); overflow-wrap: anywhere; }
+.supplier-search { width: min(310px, 42vw); }
+.supplier-coverage { margin: -4px 2px 0; color: var(--text-3); font-size: calc(10.5px * var(--fs-scale)); }
 .lot-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(250px,1fr)); gap: 11px; }
 .lot-card { padding: 15px; display: flex; flex-direction: column; gap: 8px; }
 .lot-card.sold { opacity: .7; }
@@ -1362,6 +1605,10 @@ html[data-theme="dark"] .lv-warn .health-dot { background: #fbbf24; box-shadow: 
 .audit-search { position: relative; display: flex; align-items: center; }
 .audit-search svg { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
 .audit-search .input { width: 100%; padding-left: 36px; }
+.audit-form-actions { display: flex; gap: 7px; }
+.audit-filter-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; padding-top: 3px; }
+.audit-filter-grid label { min-width: 0; display: grid; gap: 4px; }
+.audit-filter-grid label > span { color: var(--text-3); font-size: calc(10.5px * var(--fs-scale)); font-weight: 650; }
 .audit-list { display: grid; gap: 7px; }
 .audit-row { overflow: hidden; transition: border-color .18s ease, box-shadow .18s ease; }
 .audit-row.open { border-color: color-mix(in srgb, var(--brand-deep) 34%, var(--border)); box-shadow: var(--shadow-sm); }
@@ -1456,7 +1703,15 @@ html[data-theme="dark"] .quality-kpis .warn-text { color: #fbbf24; }
   .todo-alert .btn { min-height: 44px; }
   .audit-toolbar { grid-template-columns: 1fr 110px; }
   .audit-search { grid-column: 1 / -1; }
+  .audit-form-actions .btn { flex: 1; padding-inline: 12px; }
+  .audit-filter-grid { grid-template-columns: 1fr 1fr; }
+  .audit-filter-grid label:nth-child(3) { grid-column: 1 / -1; }
   .audit-toolbar .btn { min-height: 44px; }
+  .cashflow-age-grid { grid-template-columns: 1fr 1fr; }
+  .supplier-cards { grid-template-columns: 1fr; }
+  .supplier-search { width: 100%; }
+  .supplier-table-head { flex-wrap: wrap; }
+  .supplier-table-head h3 { flex-basis: 100%; }
   .audit-summary { min-height: 76px; grid-template-columns: 1fr auto; gap: 8px; padding: 11px 12px; }
   .audit-time { grid-column: 1 / -1; grid-template-columns: 1fr auto; padding: 0 0 6px; border-right: 0; border-bottom: 1px solid var(--border); }
   .audit-time small { text-align: right; }
