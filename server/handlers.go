@@ -1987,6 +1987,62 @@ func loadGroupAlloc(sid int64) map[int64]float64 {
 	return out
 }
 
+// groupAllocFromItems 用已经读进内存的明细算联单分摊，避免再扫一遍 items 表。
+// 口径与 loadGroupAllocChecked 完全一致：同一套成员快照、同一个 groupAllocForItems，
+// 区别只是不再重复读明细——报表类接口本来就先把整店明细读进来了。
+func groupAllocFromItems(sid int64, items []Item) (map[int64]float64, error) {
+	out := map[int64]float64{}
+	if db == nil || len(items) == 0 {
+		return out, nil
+	}
+	members := map[int64][]int64{}
+	var mRows *sql.Rows
+	var err error
+	if sid < 0 {
+		mRows, err = db.Query(`SELECT gi.group_id, gi.item_id FROM group_items gi
+            JOIN link_groups g ON g.id=gi.group_id`)
+	} else {
+		mRows, err = db.Query(`SELECT gi.group_id, gi.item_id FROM group_items gi
+            JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, sid)
+	}
+	if err != nil {
+		return out, err
+	}
+	for mRows.Next() {
+		var gid, iid int64
+		if err := mRows.Scan(&gid, &iid); err != nil {
+			mRows.Close()
+			return out, err
+		}
+		members[gid] = append(members[gid], iid)
+	}
+	if err := mRows.Err(); err != nil {
+		mRows.Close()
+		return out, err
+	}
+	mRows.Close()
+	if len(members) == 0 {
+		return out, nil
+	}
+
+	idx := make(map[int64]Item, len(items))
+	for _, it := range items {
+		idx[it.ID] = it
+	}
+	for _, ids := range members {
+		group := make([]Item, 0, len(ids))
+		for _, id := range ids {
+			if it, ok := idx[id]; ok {
+				group = append(group, it)
+			}
+		}
+		for id, unit := range groupAllocForItems(group) {
+			out[id] = unit
+		}
+	}
+	return out, nil
+}
+
 // loadGroupAllocChecked 计算联单成本分摊，并保留所有数据库读取错误。
 func loadGroupAllocChecked(sid int64) (map[int64]float64, error) {
 	out := map[int64]float64{}

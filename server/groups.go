@@ -289,8 +289,8 @@ func handleGroups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lite := r.URL.Query().Get("lite") == "1"
+		hydrateGroups(out, shopID(r))
 		for i := range out {
-			hydrateGroup(&out[i], shopID(r))
 			if lite {
 				out[i].ItemsTotal = len(out[i].Items)
 				if constListPreviewItems < len(out[i].Items) {
@@ -1453,4 +1453,78 @@ func settledBlockMsg(title, action string) string {
 		title = "未命名联单"
 	}
 	return "「" + title + "」是已完结联单，" + action + "前请先在「联单」页把它重新开启"
+}
+
+// hydrateGroups 批量补全联单：两条 SQL 取全部成员明细和外部成交，再在内存里按联单分组。
+// 之前每个联单各查两次（明细 + 外部成交），一千个联单就是两千次往返、三秒多；
+// 这里改成常数次查询，排序规则与单联单查询完全一致。
+func hydrateGroups(groups []LinkGroup, shopID int64) {
+	if len(groups) == 0 {
+		return
+	}
+	// 成员关系：明细 id -> 所属联单（正常一对一，但按多归属处理更稳）
+	members := map[int64][]int64{}
+	if rows, err := db.Query(`SELECT gi.group_id, gi.item_id FROM group_items gi
+        JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, shopID); err == nil {
+		for rows.Next() {
+			var gid, iid int64
+			if rows.Scan(&gid, &iid) == nil {
+				members[iid] = append(members[iid], gid)
+			}
+		}
+		rows.Close()
+	}
+
+	byGroup := make(map[int64][]Item, len(groups))
+	rows, err := db.Query(`SELECT `+itemCols+` FROM items
+        WHERE shop_id=? AND id IN (SELECT gi.item_id FROM group_items gi
+            JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?)
+        ORDER BY COALESCE(NULLIF(sell_time,''), NULLIF(buy_time,''), '') DESC, id DESC`, shopID, shopID)
+	if err == nil {
+		for rows.Next() {
+			it, scanErr := scanItem(rows)
+			if scanErr != nil {
+				continue
+			}
+			for _, gid := range members[it.ID] {
+				byGroup[gid] = append(byGroup[gid], it)
+			}
+		}
+		rows.Close()
+	}
+
+	exts := map[int64][]GroupExternal{}
+	if rows, err := db.Query(`SELECT group_id, id, kind, product, amount, quantity, counterparty, deal_time, note, source
+        FROM group_externals WHERE shop_id=? ORDER BY deal_time, id`, shopID); err == nil {
+		for rows.Next() {
+			var gid int64
+			var e GroupExternal
+			if rows.Scan(&gid, &e.ID, &e.Kind, &e.Product, &e.Amount, &e.Quantity,
+				&e.Counterparty, &e.Time, &e.Note, &e.Source) == nil {
+				exts[gid] = append(exts[gid], e)
+			}
+		}
+		rows.Close()
+	}
+
+	for i := range groups {
+		g := &groups[i]
+		// 保持与单联单查询一致的空值形态：JSON 里是 []，不是 null
+		if items, ok := byGroup[g.ID]; ok {
+			g.Items = items
+		} else {
+			g.Items = []Item{}
+		}
+		ids := make([]int64, 0, len(g.Items))
+		for _, it := range g.Items {
+			ids = append(ids, it.ID)
+		}
+		g.ItemIDs = ids
+		if e, ok := exts[g.ID]; ok {
+			g.Externals = e
+		} else {
+			g.Externals = []GroupExternal{}
+		}
+		g.Stats = computeGroupStats(g.Items, g.Externals)
+	}
 }

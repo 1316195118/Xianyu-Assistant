@@ -104,7 +104,8 @@ func handleOperationsCashflow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "读取现金流数据失败")
 		return
 	}
-	alloc, err := loadGroupAllocChecked(sid)
+	// 明细已经整店读进内存，分摊直接复用，避免再扫一遍 items 表。
+	alloc, err := groupAllocFromItems(sid, items)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "读取联单成本失败")
 		return
@@ -288,7 +289,8 @@ func handleOperationsSupplierProfit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "读取批次数据失败")
 		return
 	}
-	alloc, err := loadGroupAllocChecked(sid)
+	// 同上：批次利润已经把明细读进来了，分摊复用同一份快照。
+	alloc, err := groupAllocFromItems(sid, items)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "读取批次成本失败")
 		return

@@ -32,6 +32,7 @@ func seedPerfDB(b *testing.B, n int) {
 		 buy_price, buy_shipping, buy_time, sell_price, sell_fee, sell_net,
 		 sell_shipping, sell_time, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	var lastGroup int64
 	stmt, err := tx.Prepare(q)
 	if err != nil {
 		b.Fatalf("prepare: %v", err)
@@ -47,10 +48,27 @@ func seedPerfDB(b *testing.B, n int) {
 			b.Fatalf("insert purchase: %v", err)
 		}
 		pid, _ := res.LastInsertId()
+		// 每 5 对记录挂一个联单，复现「有联单时算分摊要再扫一遍明细」的真实路径
+		if i%5 == 0 {
+			gres, gerr := tx.Exec(`INSERT INTO link_groups (shop_id, title, created_at, updated_at) VALUES (1,?,?,?)`, "基准联单", ts, ts)
+			if gerr != nil {
+				b.Fatalf("insert group: %v", gerr)
+			}
+			gid, _ := gres.LastInsertId()
+			tx.Exec(`INSERT INTO group_items (group_id, item_id) VALUES (?,?)`, gid, pid)
+			defer func(g, p int64) {}(gid, pid)
+			lastGroup = gid
+		}
 		// 卖出单：挂到刚插入的买进单，带单件成本，走「按批次冲减在库」的真实路径
-		if _, err := stmt.Exec(1, product, norm, pid, 1, 50,
-			0, 0, "", 80, 1, 79, 5, ts, ts, ts); err != nil {
+		sres, err := stmt.Exec(1, product, norm, pid, 1, 50,
+			0, 0, "", 80, 1, 79, 5, ts, ts, ts)
+		if err != nil {
 			b.Fatalf("insert sale: %v", err)
+		}
+		if lastGroup > 0 {
+			sid, _ := sres.LastInsertId()
+			tx.Exec(`INSERT INTO group_items (group_id, item_id) VALUES (?,?)`, lastGroup, sid)
+			lastGroup = 0
 		}
 	}
 	stmt.Close()
@@ -136,5 +154,50 @@ func BenchmarkStats(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkOperationsReports 两个新报表：都走「全量明细 + 联单分摊」，
+// 记录数上去后最容易变成瓶颈。
+func BenchmarkOperationsReports(b *testing.B) {
+	for _, n := range []int{2000, 10000} {
+		b.Run(fmt.Sprintf("records=%d/cashflow", n), func(b *testing.B) {
+			seedPerfDB(b, n)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest("GET", "/api/operations/cashflow?months=12", nil)
+				w := httptest.NewRecorder()
+				handleOperationsCashflow(w, req)
+				if w.Code != 200 {
+					b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("records=%d/supplier", n), func(b *testing.B) {
+			seedPerfDB(b, n)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest("GET", "/api/operations/supplier-profit?months=12", nil)
+				w := httptest.NewRecorder()
+				handleOperationsSupplierProfit(w, req)
+				if w.Code != 200 {
+					b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkGroupsList 联单列表：每个联单都要补明细和统计，联单多时是 N+1 的典型现场。
+func BenchmarkGroupsList(b *testing.B) {
+	seedPerfDB(b, 5000) // 含 1000 个联单
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		req := httptest.NewRequest("GET", "/api/groups", nil)
+		w := httptest.NewRecorder()
+		handleGroups(w, req)
+		if w.Code != 200 {
+			b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+		}
 	}
 }

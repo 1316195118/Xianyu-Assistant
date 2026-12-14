@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 	"os"
@@ -231,6 +232,82 @@ func TestStatsInvariants(t *testing.T) {
 		}
 		if after.DiscardedCount != s.DiscardedCount+1 {
 			t.Fatalf("iter %d: 弃单计数未 +1（%d → %d）", iter, s.DiscardedCount, after.DiscardedCount)
+		}
+	}
+}
+
+// TestGroupAllocFromItemsMatchesChecked 复用明细算分摊，结果必须与「重新扫库」完全一致。
+// 两条路径共用 groupAllocForItems，差别只在取数方式，这里锁住这个等价性。
+func TestGroupAllocFromItemsMatchesChecked(t *testing.T) {
+	os.Setenv("DB_PATH", t.TempDir()+"/alloc-equiv.db")
+	defer os.Unsetenv("DB_PATH")
+	if err := initDB(); err != nil {
+		t.Fatalf("initDB: %v", err)
+	}
+	defer func() {
+		if db != nil {
+			db.Close()
+			db = nil
+		}
+	}()
+
+	ts := nowStr()
+	// 三个联单：多买一卖、一买多卖、含无成本卖单
+	for g := 0; g < 3; g++ {
+		res, err := db.Exec(`INSERT INTO link_groups (shop_id,title,created_at,updated_at) VALUES (1,?,?,?)`,
+			fmt.Sprintf("等价性联单%d", g), ts, ts)
+		if err != nil {
+			t.Fatalf("建联单: %v", err)
+		}
+		gid, _ := res.LastInsertId()
+		for b := 0; b < 1+g; b++ {
+			pid, err := insertItem(&Item{
+				Product: fmt.Sprintf("货%d", g), Quantity: 2,
+				BuyPrice: 100 + float64(b)*30, BuyShipping: 8, BuyTime: "2026-03-01 09:00:00",
+			}, defaultShopID, ts)
+			if err != nil {
+				t.Fatalf("插入买进单: %v", err)
+			}
+			db.Exec(`INSERT INTO group_items (group_id,item_id) VALUES (?,?)`, gid, pid)
+			for s := 0; s < 1+g; s++ {
+				it := &Item{
+					Product: fmt.Sprintf("货%d", g), ParentID: pid, Quantity: 1,
+					SellPrice: 80 + float64(s)*20, SellNet: 79, SellTime: "2026-04-01 12:00:00",
+				}
+				if g == 2 && s == 0 {
+					it.CostFree = true // 无成本卖单不参与分摊
+				}
+				sid, err := insertItem(it, defaultShopID, ts)
+				if err != nil {
+					t.Fatalf("插入卖出单: %v", err)
+				}
+				db.Exec(`INSERT INTO group_items (group_id,item_id) VALUES (?,?)`, gid, sid)
+			}
+		}
+	}
+
+	items, err := loadShopItems(defaultShopID)
+	if err != nil {
+		t.Fatalf("loadShopItems: %v", err)
+	}
+	want, err := loadGroupAllocChecked(defaultShopID)
+	if err != nil {
+		t.Fatalf("loadGroupAllocChecked: %v", err)
+	}
+	got, err := groupAllocFromItems(defaultShopID, items)
+	if err != nil {
+		t.Fatalf("groupAllocFromItems: %v", err)
+	}
+	if len(want) != len(got) {
+		t.Fatalf("分摊条目数不一致：重新扫库 %d，复用明细 %d", len(want), len(got))
+	}
+	for id, w := range want {
+		g, ok := got[id]
+		if !ok {
+			t.Fatalf("复用明细缺少卖单 %d 的分摊", id)
+		}
+		if math.Abs(w-g) > 1e-9 {
+			t.Fatalf("卖单 %d 分摊不一致：%v vs %v", id, g, w)
 		}
 	}
 }
