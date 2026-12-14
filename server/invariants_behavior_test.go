@@ -198,3 +198,24 @@ func TestOptimisticLockSingleWinner(t *testing.T) {
 		t.Fatalf("最终数据被过期提交覆盖：note=%q", note)
 	}
 }
+
+// TestDeleteMissingTagReturns404 删除一个不存在的运费标签必须 404。
+// 之前直接 DELETE 后无条件返回 200，别的设备已删掉时用户会以为删成功了。
+func TestDeleteMissingTagReturns404(t *testing.T) {
+	h := newExtrasEnv(t)
+	setShopPassword(t, defaultShopID, "shop-pass")
+	cookie := globalAdminCookie() // 运费标签属于全局设置，只有全局管理员能删
+
+	if w := doExtrasReq(h, "DELETE", "/api/tags/999999", nil, cookie); w.Code != http.StatusNotFound {
+		t.Fatalf("删除不存在的标签应 404，实际 %d %s", w.Code, w.Body.String())
+	}
+	// 真实标签仍然能删
+	res, err := db.Exec("INSERT INTO ship_tags (name, created_at) VALUES ('测试标签', ?)", nowStr())
+	if err != nil {
+		t.Fatalf("插入标签: %v", err)
+	}
+	id, _ := res.LastInsertId()
+	if w := doExtrasReq(h, "DELETE", "/api/tags/"+itoa(id), nil, cookie); w.Code != http.StatusOK {
+		t.Fatalf("删除存在的标签应 200，实际 %d %s", w.Code, w.Body.String())
+	}
+}

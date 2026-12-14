@@ -10,7 +10,7 @@ import (
 
 // seedPerfDB 建临时库并灌入 n 条记录：一半买进、一半卖出，卖出挂在买进单上，
 // 用来复现「万条账本」下的真实查询路径（列表分摊、汇总统计）。
-func seedPerfDB(b *testing.B, n int) {
+func seedPerfDB(b testing.TB, n int) {
 	b.Helper()
 	os.Setenv("DB_PATH", b.TempDir()+"/perf.db")
 	if err := initDB(); err != nil {

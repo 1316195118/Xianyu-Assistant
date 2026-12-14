@@ -387,8 +387,14 @@ func handleTagByID(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "无效 id")
 		return
 	}
-	if _, err := db.Exec("DELETE FROM ship_tags WHERE id=?", id); err != nil {
+	res, err := db.Exec("DELETE FROM ship_tags WHERE id=?", id)
+	if err != nil {
 		writeError(w, 500, "删除失败")
+		return
+	}
+	// 标签已经不存在（别的设备删过 / 脏 id）时明确告知，不假装成功。
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeError(w, 404, "标签不存在")
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
