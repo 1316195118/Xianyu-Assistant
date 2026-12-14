@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
@@ -193,11 +194,39 @@ func BenchmarkGroupsList(b *testing.B) {
 	seedPerfDB(b, 5000) // 含 1000 个联单
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		req := httptest.NewRequest("GET", "/api/groups", nil)
+		req := httptest.NewRequest("GET", "/api/groups?lite=1", nil)
 		w := httptest.NewRecorder()
 		handleGroups(w, req)
 		if w.Code != 200 {
 			b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 		}
+	}
+}
+
+// BenchmarkOtherReadEndpoints 其余高频只读接口，用来发现下一个数量级异常的点。
+func BenchmarkOtherReadEndpoints(b *testing.B) {
+	seedPerfDB(b, 5000)
+	cases := []struct {
+		name string
+		path string
+		h    func(http.ResponseWriter, *http.Request)
+	}{
+		{"stats-extras", "/api/stats/extras", handleStatsExtras},
+		{"operations-lots", "/api/operations/lots", handleOperationsLots},
+		{"group-candidates", "/api/groups/candidates", handleGroupCandidates},
+		{"todo-count", "/api/records/todo-count", handleTodoCount},
+	}
+	for _, c := range cases {
+		c := c
+		b.Run(c.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest("GET", c.path, nil)
+				w := httptest.NewRecorder()
+				c.h(w, req)
+				if w.Code != 200 {
+					b.Fatalf("%s status=%d body=%.200s", c.name, w.Code, w.Body.String())
+				}
+			}
+		})
 	}
 }
