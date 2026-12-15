@@ -96,6 +96,7 @@ const viewLoaders = {
   records: () => import('./views/Records.vue'),
   groups: () => import('./views/Groups.vue'),
   consign: () => import('./views/Consign.vue'),
+  afterSales: () => import('./views/AfterSales.vue'),
   operations: () => import('./views/Operations.vue'),
   settings: () => import('./views/Settings.vue')
 }
@@ -103,6 +104,7 @@ const Records = lazyView('records', viewLoaders.records)
 const Settings = lazyView('settings', viewLoaders.settings)
 const Groups = lazyView('groups', viewLoaders.groups)
 const Consign = lazyView('consign', viewLoaders.consign)
+const AfterSales = lazyView('afterSales', viewLoaders.afterSales)
 const Operations = lazyView('operations', viewLoaders.operations)
 
 // 录入弹窗和工具面板不属于首屏：先让概览和导航出来，再在空闲时预取。
@@ -545,7 +547,7 @@ async function doLogout() {
   needLogin.value = true
 }
 
-const validViews = ['overview', 'records', 'groups', 'consign', 'operations', 'settings']
+const validViews = ['overview', 'records', 'groups', 'consign', 'afterSales', 'operations', 'settings']
 // hashView 将 URL 哈希规范化为受支持的页面名称。
 const hashView = (h) => {
   const v = h.replace('#', '').replace('-add', '')
@@ -775,16 +777,18 @@ const navItems = [
   { key: 'records', label: '明细', icon: 'M4 6h16M4 12h16M4 18h16' },
   { key: 'groups', label: '联单', icon: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7' },
   { key: 'consign', label: '寄卖', icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8' },
+  { key: 'afterSales', label: '售后', icon: 'M9 14l-4-4 4-4M3 10h11a5 5 0 0 1 0 10H9' },
   { key: 'operations', label: '经营', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   { key: 'settings', label: '设置', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2.8 2.8-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21h-4v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1-2.8-2.8.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3v-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1 2.8-2.8.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3h4v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1 2.8 2.8-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21v4h-.2a1.6 1.6 0 0 0-1.4 1z' }
 ]
 const mobileNavItems = navItems.filter((n) => n.key !== 'operations')
-const pageTitle = computed(() => ({ overview: '经营概览', records: '交易明细', groups: '联动单', consign: '寄卖', operations: '经营中心', settings: '系统设置' }[view.value]))
+const pageTitle = computed(() => ({ overview: '经营概览', records: '交易明细', groups: '联动单', consign: '寄卖', afterSales: '售后登记', operations: '经营中心', settings: '系统设置' }[view.value]))
 const pageSub = computed(() => ({
   overview: '实时掌握利润、成本与费用构成',
   records: '按交易时间排序 · 检索 / 筛选 / 批量管理',
   groups: '多买多卖挂同一个联单 · 看哪类商品利润高',
   consign: '寄卖代卖 + 垫钱代采 · 按人查账结算，不计入自己的利润成本',
+  afterSales: '退款与退货登记 · 只记账不冲减利润，方便复盘退款率',
   operations: '数据体检、物流运费、服务费核销、对账单、库龄与智能定价',
   settings: '识别引擎、安全、备份与数据'
 }[view.value]))
@@ -795,8 +799,9 @@ const commands = computed(() => [
   { id: 'nav-records', label: '交易明细', desc: '检索 / 筛选 / 批量管理', icon: navItems[1].icon, hint: '页面', keywords: 'records 明细 记录 列表', run: () => switchView('records') },
   { id: 'nav-groups', label: '联动单', desc: '多买多卖挂同一联单', icon: navItems[2].icon, hint: '页面', keywords: 'groups 联单 联动', run: () => switchView('groups') },
   { id: 'nav-consign', label: '寄卖', desc: '寄卖 / 代采两本账，按人结算', icon: navItems[3].icon, hint: '页面', keywords: 'consign 寄卖 代卖 代采 垫付 归属 张三 李四', run: () => switchView('consign') },
-  { id: 'nav-operations', label: '经营中心', desc: '体检、物流、费用、对账、库龄与定价', icon: navItems[4].icon, hint: '页面', keywords: 'operations 经营 体检 物流 运费 服务费 对账 库龄 定价 补货 多店', run: () => switchView('operations') },
-  { id: 'nav-settings', label: '系统设置', desc: '识别引擎、安全、备份与数据', icon: navItems[5].icon, hint: '页面', keywords: 'settings 设置 配置 备份', run: () => switchView('settings') },
+  { id: 'nav-after-sales', label: '售后', desc: '退款 / 退货登记，不冲减利润', icon: navItems[4].icon, hint: '页面', keywords: 'after sales 售后 退款 退货 售后登记 退钱', run: () => switchView('afterSales') },
+  { id: 'nav-operations', label: '经营中心', desc: '体检、物流、费用、对账、库龄与定价', icon: navItems[5].icon, hint: '页面', keywords: 'operations 经营 体检 物流 运费 服务费 对账 库龄 定价 补货 多店', run: () => switchView('operations') },
+  { id: 'nav-settings', label: '系统设置', desc: '识别引擎、安全、备份与数据', icon: navItems[6].icon, hint: '页面', keywords: 'settings 设置 配置 备份', run: () => switchView('settings') },
   { id: 'add', label: '上传截图录入', desc: '新建一条买卖记录', icon: 'M12 5v14M5 12h14', hint: 'N', keywords: 'add new 新建 录入 上传', run: openAdd },
   { id: 'batch', label: '批量导入截图', desc: '一次识别多张订单截图', icon: 'M12 16V4M7 9l5-5 5 5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2', hint: '批量', keywords: 'batch 批量 多张 导入 截图', run: openBatch },
   { id: 'theme-light', label: '切换到浅色模式', desc: '固定使用浅色主题', icon: 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M18.4 5.6l1.4-1.4M4.2 19.8l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', hint: '主题', keywords: 'theme light 浅色 亮色', run: () => { themeMode.value = 'light' } },
@@ -1191,6 +1196,7 @@ function goSettingsFromModal() {
           <Overview v-if="view === 'overview'" :key="'ov-' + activeShopId" :refreshKey="refreshKey" @add="openAdd" @goto-records="gotoRecords" @goto-record="gotoRecord" @goto-product="gotoProduct" @goto-settings="switchView('settings')" @goto-calc="calcOpen = true" @goto-report="reportOpen = true" @notify="notify" />
           <Records v-else-if="view === 'records'" :key="'rc-' + activeShopId" :refreshKey="refreshKey" :highlightId="highlightId" :focusQuery="focusQuery" :focusNorm="focusNorm" :focusType="focusType" :focusNonce="focusNonce" @add="openAdd" @edit="openEdit" @refresh="bump" @notify="notify" @goto-group="gotoGroup" @goto-consign="gotoConsign" @batch="openBatch" />
           <Groups v-else-if="view === 'groups'" :key="'gp-' + activeShopId" :refreshKey="refreshKey" :focusGroupId="focusGroupId" @notify="notify" @edit="openEdit" @view="openViewRecord" @focused="focusGroupId = null" @goto-settings="gotoSettings" />
+          <AfterSales v-else-if="view === 'afterSales'" :key="'as-' + activeShopId" :refreshKey="refreshKey" @notify="notify" />
           <Consign v-else-if="view === 'consign'" :key="'cs-' + activeShopId" :refreshKey="refreshKey" :initialTab="consignTab" :focusNonce="consignFocusNonce" @notify="notify" />
           <Operations v-else-if="view === 'operations'" :key="'op-' + activeShopId" :refreshKey="refreshKey" :globalAdmin="globalSession" :initialTab="operationsTab" @notify="notify" @refresh="bump" @goto-records="gotoRecords" @goto-record="gotoRecord" @goto-group="gotoGroup" @goto-consign="gotoConsign" @goto-settings="gotoSettings" @use-price="openAdd" />
           <Settings v-else :key="'st-' + activeShopId" :refreshKey="refreshKey" :focusPanel="settingsFocusPanel" :focusNonce="settingsFocusNonce" @notify="notify" @refresh="bump" @open-report="reportOpen = true" @goto-operations="gotoOperations" />

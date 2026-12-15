@@ -1,0 +1,114 @@
+{
+  "items": [
+    {
+      "month": "2026-01",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-02",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-03",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-04",
+      "net_cashflow": -420,
+      "purchase_count": 1,
+      "purchase_outflow": 420,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-05",
+      "net_cashflow": -247,
+      "purchase_count": 2,
+      "purchase_outflow": 1205,
+      "sales_count": 3,
+      "sales_inflow": 958
+    },
+    {
+      "month": "2026-06",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-07",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-08",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-09",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-10",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-11",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    },
+    {
+      "month": "2026-12",
+      "net_cashflow": 0,
+      "purchase_count": 0,
+      "purchase_outflow": 0,
+      "sales_count": 0,
+      "sales_inflow": 0
+    }
+  ],
+  "summary": {
+    "generated_at": "\u003cvolatile\u003e",
+    "holding": 465,
+    "holding_30": 0,
+    "holding_60": 0,
+    "holding_90": 0,
+    "holding_old": 465,
+    "inflow": 958,
+    "net": -667,
+    "outflow": 1625,
+    "range_end": "2026-12",
+    "range_start": "2026-01",
+    "stock_lots": 2
+  }
+}

@@ -468,8 +468,169 @@ func normSource(v string) string {
 	return ""
 }
 
-// loadGroupExternals 取某联单的外部成交。必须带 shop_id：联单 id 是自增的，
-// 只按 group_id 查在跨店场景下可能读到别家数据。
+// loadGroupItemsBulk 一次取回多张联单的成员明细，按组号分桶。
+//
+// 为什么需要：统计附加接口要把「最近一年已完结联单」全部按联单口径算一遍利润，
+// 原来对每个联单各发两条查询（成员 + 外部成交），上千个联单就是两千次往返；
+// 批量版把查询次数压到固定 3 条，与联单数量无关。
+//
+// 排序口径与 loadGroupItems 完全一致（交易时间降序、id 降序），
+// 组内顺序不变，因此 computeGroupStats 的结果也逐字一致。
+func loadGroupItemsBulk(groupIDs []int64, shopID int64) (map[int64][]Item, error) {
+	out := make(map[int64][]Item, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+	// 先取「组号 -> 明细号」映射，再按明细号批量读 items：
+	// 这样仍然只走一次 items 查询，且能保住每张联单自己的成员集合。
+	pairs, err := queryGroupItemPairs(groupIDs, shopID)
+	if err != nil {
+		return nil, err
+	}
+	if len(pairs) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, 0, len(pairs))
+	seen := make(map[int64]bool, len(pairs))
+	for _, p := range pairs {
+		if !seen[p.itemID] {
+			seen[p.itemID] = true
+			ids = append(ids, p.itemID)
+		}
+	}
+	items, err := loadItemsByIDs(ids, shopID)
+	if err != nil {
+		return nil, err
+	}
+	// 组内排序：与 loadGroupItems 的 ORDER BY 一致。
+	for _, p := range pairs {
+		if it, ok := items[p.itemID]; ok {
+			out[p.groupID] = append(out[p.groupID], it)
+		}
+	}
+	for gid := range out {
+		sortItemsByDealTimeDesc(out[gid])
+	}
+	return out, nil
+}
+
+// groupItemPair 是「联单 - 明细」的一条关联。
+type groupItemPair struct {
+	groupID int64
+	itemID  int64
+}
+
+// queryGroupItemPairs 取回这些联单的所有成员关联，顺序确定（组号、明细号升序）。
+//
+// 必须 JOIN link_groups 校验 shop_id：group_items 本身没有 shop_id，
+// 只按 group_id 取成员时，一旦调用方传进别家店的联单号就会跨店读数据。
+func queryGroupItemPairs(groupIDs []int64, shopID int64) ([]groupItemPair, error) {
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(groupIDs)), ",")
+	args := make([]interface{}, 0, len(groupIDs)+1)
+	for _, id := range groupIDs {
+		args = append(args, id)
+	}
+	args = append(args, shopID)
+	// #nosec G201 -- 占位符数量由 len(groupIDs) 决定，值全部走绑定参数。
+	rows, err := db.Query(`SELECT gi.group_id, gi.item_id FROM group_items gi
+        JOIN link_groups g ON g.id=gi.group_id
+        WHERE gi.group_id IN (`+marks+`) AND g.shop_id=?
+        ORDER BY gi.group_id, gi.item_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]groupItemPair, 0, len(groupIDs))
+	for rows.Next() {
+		var p groupItemPair
+		if rows.Scan(&p.groupID, &p.itemID) == nil {
+			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
+}
+
+// loadItemsByIDs 按明细号批量读取，返回 id -> Item。
+func loadItemsByIDs(ids []int64, shopID int64) (map[int64]Item, error) {
+	out := make(map[int64]Item, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]interface{}, 0, len(ids)+1)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	args = append(args, shopID)
+	// #nosec G201 -- 占位符数量由 len(ids) 决定，值全部走绑定参数。
+	rows, err := db.Query(`SELECT `+itemCols+` FROM items WHERE id IN (`+marks+`) AND shop_id=?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		it, e := scanItem(rows)
+		if e != nil {
+			continue
+		}
+		out[it.ID] = it
+	}
+	return out, rows.Err()
+}
+
+// sortItemsByDealTimeDesc 与 loadGroupItems 的 ORDER BY 逐字对应：
+// 卖出时间优先、买进时间兜底，再看 id。
+func sortItemsByDealTimeDesc(items []Item) {
+	sort.SliceStable(items, func(i, j int) bool {
+		di := dealTimeOf(items[i])
+		dj := dealTimeOf(items[j])
+		if di != dj {
+			return di > dj
+		}
+		return items[i].ID > items[j].ID
+	})
+}
+
+func dealTimeOf(it Item) string {
+	if it.SellTime != "" {
+		return it.SellTime
+	}
+	return it.BuyTime
+}
+
+// loadGroupExternalsBulk 一次取回多张联单的外部成交，按组号分桶。
+// 排序口径与 loadGroupExternals 一致（成交时间、id 升序）。
+func loadGroupExternalsBulk(groupIDs []int64, shopID int64) (map[int64][]GroupExternal, error) {
+	out := make(map[int64][]GroupExternal, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(groupIDs)), ",")
+	args := make([]interface{}, 0, len(groupIDs)+1)
+	for _, id := range groupIDs {
+		args = append(args, id)
+	}
+	args = append(args, shopID)
+	// #nosec G201 -- 占位符数量由 len(groupIDs) 决定，值全部走绑定参数。
+	rows, err := db.Query(`SELECT group_id, id, kind, product, amount, quantity, counterparty, deal_time, note, source
+        FROM group_externals WHERE group_id IN (`+marks+`) AND shop_id=?
+        ORDER BY group_id, deal_time, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var gid int64
+		var e GroupExternal
+		if rows.Scan(&gid, &e.ID, &e.Kind, &e.Product, &e.Amount, &e.Quantity,
+			&e.Counterparty, &e.Time, &e.Note, &e.Source) == nil {
+			out[gid] = append(out[gid], e)
+		}
+	}
+	return out, rows.Err()
+}
+
+// loadGroupExternals 按联单编号读取外部成交。
 func loadGroupExternals(groupID, shopID int64) []GroupExternal {
 	out := []GroupExternal{}
 	rows, err := db.Query(`SELECT id, kind, product, amount, quantity, counterparty, deal_time, note, source
@@ -938,101 +1099,431 @@ func handleGroupItemsAdd(w http.ResponseWriter, r *http.Request, id int64) {
 	writeJSON(w, map[string]interface{}{"ok": true, "added": added, "cleared": cleared, "group": g})
 }
 
-// /api/groups/candidates：联单选记录的候选池。
-// q=关键词（搜索商品/订单号/昵称）；similar=标题（按内存索引做相似度推荐）；
+// candidateRow 是联单候选的一条结果：记录本身 + 匹配得分 + 命中原因。
+type candidateRow struct {
+	Item   Item    `json:"item"`
+	Score  float64 `json:"score"`
+	Reason string  `json:"reason"`
+}
+
+// candidateTopN 在「按 SQL 顺序逐条流过」的前提下维护得分最高的前 N 条。
+//
+// 为什么要它：候选接口只返回 60 条，但早期实现会把整店上万条记录全部读进内存、
+// 全部打分、再 sort.SliceStable 全量排序后截断——搜索框每敲一个字就付一次全表成本。
+// 这里改为流式扫描 + 有界插入，内存和排序成本都只与 N 有关。
+//
+// 等价性：稳定排序按 Score 降序、同分保持扫描顺序，等价于按（Score 降序，seq 升序）排。
+// 因此同分时**不替换**（保留先到的）、插入顺序由 seq 兜底，结果与原来的
+// sort.SliceStable 完全一致——这一点由 candidates 的差分测试锁定。
+type candidateTopN struct {
+	limit int
+	rows  []candidateRow
+	seqs  []int
+}
+
+func newCandidateTopN(limit int) *candidateTopN {
+	return &candidateTopN{limit: limit}
+}
+
+// push 尝试把一条候选放进前 N 名。
+func (t *candidateTopN) push(c candidateRow, seq int) {
+	if len(t.rows) < t.limit {
+		t.rows = append(t.rows, c)
+		t.seqs = append(t.seqs, seq)
+		return
+	}
+	// 找到当前最弱的一条：分数最低；同分时取扫描顺序最靠后的，
+	// 这样「同分先到先得」的语义不会因为替换被破坏。
+	worst := 0
+	for i := 1; i < len(t.rows); i++ {
+		if t.rows[i].Score < t.rows[worst].Score ||
+			(t.rows[i].Score == t.rows[worst].Score && t.seqs[i] > t.seqs[worst]) {
+			worst = i
+		}
+	}
+	if c.Score > t.rows[worst].Score {
+		t.rows[worst] = c
+		t.seqs[worst] = seq
+	}
+}
+
+// result 返回按「得分降序、同分按扫描顺序」排好的前 N 条。
+func (t *candidateTopN) result() []candidateRow {
+	idx := make([]int, len(t.rows))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		x, y := idx[a], idx[b]
+		if t.rows[x].Score != t.rows[y].Score {
+			return t.rows[x].Score > t.rows[y].Score
+		}
+		return t.seqs[x] < t.seqs[y]
+	})
+	out := make([]candidateRow, 0, len(idx))
+	for _, i := range idx {
+		out = append(out, t.rows[i])
+	}
+	return out
+}
+
+// candidateFilter 把「候选资格」全部下推到 SQL：
+// 非弃单、未加入任何联单、且符合买卖侧过滤。
+//
+// 这里的判定必须与 Item.derive() 的 Kind 推导逐条对齐，否则会出现
+// 「SQL 放行了、Go 端却当另一类过滤掉」的漏项：
+//
+//	hasBuy  = buy_price>0 OR buy_order_no<>'' OR buy_counterparty<>''
+//	hasSell = sell_net>0 OR sell_price>0 OR sell_order_no<>'' OR sell_counterparty<>''
+//	Kind=sale        : parent_id>0 OR (hasSell AND NOT hasBuy)
+//	Kind=purchase    : parent_id=0 AND hasBuy AND NOT hasSell
+//	Kind=standalone  : 其余（两侧都有 / 两侧都没有）
+const (
+	sqlHasBuy = `(buy_price>0 OR buy_order_no<>'' OR buy_counterparty<>'')`
+	// #nosec G101 -- 这里拼的是 SQL 条件片段，不是凭据。
+	sqlHasSell = `(sell_net>0 OR sell_price>0 OR sell_order_no<>'' OR sell_counterparty<>'')`
+)
+
+// candidateSideSQL 只做「买卖侧」过滤，条件全部落在本行字段上，
+// 不产生跨表探测，因此可以安全地拼进每条查询。
+//
+// 判定必须与 Item.derive() 的 Kind 推导逐条对齐，否则会出现
+// 「SQL 放行了、Go 端却当另一类过滤掉」的漏项：
+//
+//	hasBuy  = buy_price>0 OR buy_order_no<>'' OR buy_counterparty<>''
+//	hasSell = sell_net>0 OR sell_price>0 OR sell_order_no<>'' OR sell_counterparty<>''
+//	Kind=sale        : parent_id>0 OR (hasSell AND NOT hasBuy)
+//	Kind=purchase    : parent_id=0 AND hasBuy AND NOT hasSell
+//	Kind=standalone  : 其余（两侧都有 / 两侧都没有）
+func candidateSideSQL(side string) string {
+	switch side {
+	case "buy":
+		// 排除卖单：parent_id>0 或（有卖无买）
+		return ` AND NOT (parent_id>0 OR (` + sqlHasSell + ` AND NOT ` + sqlHasBuy + `))`
+	case "sell":
+		// 排除买进单
+		return ` AND NOT (parent_id=0 AND ` + sqlHasBuy + ` AND NOT ` + sqlHasSell + `)`
+	}
+	return ""
+}
+
+// candidateEligibleSQL 返回候选资格条件（含店铺参数占位符之外的固定片段）。
+// 调用方负责传入 shop_id 参数。
+func candidateEligibleSQL(side string) string {
+	where := `COALESCE(discarded_at,'')=''`
+	// 已经进了任何联单的明细都不再是候选——不管那张联单有没有完结。
+	// 一条记录被两张联单同时引用，成本会被算两次，用户明确要求「候选里不允许出现」。
+	//
+	// 写法必须让 SQLite 用 idx_group_items_item 按 item_id 探针，而不是从 link_groups 驱动：
+	// 写成 `JOIN link_groups` 时执行计划是「每行候选 → 扫全店联单」，一万条明细要十几秒；
+	// 拆成「先按 item_id 命中 group_items，再校验该组属于本店」后是同一条语义下的索引探针，
+	// 实测同一份数据从 611ms 降到 2.4ms，候选行数完全一致（8000=8000）。
+	where += ` AND NOT EXISTS (SELECT 1 FROM group_items gi WHERE gi.item_id=items.id
+        AND EXISTS (SELECT 1 FROM link_groups g WHERE g.id=gi.group_id AND g.shop_id=?))`
+	return where + candidateSideSQL(side)
+}
+
+// candidateHaystackSQL 拼出与 Go 端搜索完全对应的「可搜索文本」表达式。
+// 顺序必须和原实现一致：商品名、买入订单号、卖出订单号、买入对方、卖出对方、备注，空格连接。
+const candidateHaystackSQL = `(COALESCE(product,'')||' '||COALESCE(buy_order_no,'')||' '||` +
+	`COALESCE(sell_order_no,'')||' '||COALESCE(buy_counterparty,'')||' '||` +
+	`COALESCE(sell_counterparty,'')||' '||COALESCE(note,''))`
+
+// candidateOrderBy 与早期实现逐字一致：卖出时间优先、买进时间兜底，再看 id。
+const candidateOrderBy = ` ORDER BY COALESCE(NULLIF(sell_time,''), NULLIF(buy_time,''), '') DESC, id DESC`
+
+// handleGroupCandidates 联单选记录的候选池。
+// q=关键词（搜索商品/订单号/昵称）；similar=标题（按归一化商品名做相似度推荐）；
 // side=buy|sell 过滤。返回轻量字段，前端多选秒开。
+//
+// 性能约定：只返回 60 条，所以**不该为这 60 条读整店数据**。
+//   - 空搜索：资格过滤下推 SQL，直接取最近 60 条（得分都是 50，等价于原实现）
+//   - 关键词：LIKE 先把范围缩小，再在 Go 端用完全相同的 Contains 复核
+//   - 相似推荐：先用「长度窗口」剪枝（编辑距离的下界），再算真正的相似度
 func handleGroupCandidates(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	similar := strings.TrimSpace(r.URL.Query().Get("similar"))
 	side := r.URL.Query().Get("side")
-	limit := 60
+	const limit = 60
 
-	// 已经进了任何联单的明细都不再是候选——不管那张联单有没有完结。
-	// 理由：一条记录被两张联单同时引用，成本会被算两次，用户明确要求「候选里不允许出现」。
-	// 编辑某张联单时，它自己的成员由前端补回候选列表（标「已选」），不受这里影响。
-	// 先关闭派生集合查询，再打开主候选查询，避免高并发下连接池互锁。
-	grouped := map[int64]bool{}
-	if sr, e := db.Query(`SELECT DISTINCT gi.item_id FROM group_items gi
-        JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, shopID(r)); e == nil {
-		for sr.Next() {
-			var iid int64
-			if sr.Scan(&iid) == nil {
-				grouped[iid] = true
-			}
+	where := candidateEligibleSQL(side)
+
+	// 空搜索：得分恒定、顺序由 SQL 决定，直接 LIMIT 即可。
+	if q == "" && similar == "" {
+		sqlStr := `SELECT ` + itemCols + ` FROM items WHERE shop_id=? AND ` + where + candidateOrderBy + ` LIMIT ?`
+		rows, err := db.Query(sqlStr, shopID(r), shopID(r), limit)
+		if err != nil {
+			writeError(w, 500, "查询候选失败")
+			return
 		}
-		sr.Close()
+		defer rows.Close()
+		out := []candidateRow{}
+		for rows.Next() {
+			it, e := scanItem(rows)
+			if e != nil {
+				continue
+			}
+			out = append(out, candidateRow{it, 50, "最近录入"})
+		}
+		writeJSON(w, map[string]interface{}{"items": out})
+		return
 	}
-	rows, err := db.Query(`SELECT `+itemCols+` FROM items WHERE shop_id=? ORDER BY
-        COALESCE(NULLIF(sell_time,''), NULLIF(buy_time,''), '') DESC, id DESC`, shopID(r))
+
+	// 关键词搜索：所有命中都是 100 分，因此「前 60 条命中」就是最终结果。
+	if q != "" {
+		items, err := searchCandidates(r, side, q, limit)
+		if err != nil {
+			writeError(w, 500, "查询候选失败")
+			return
+		}
+		writeJSON(w, map[string]interface{}{"items": items})
+		return
+	}
+
+	// 相似推荐：长度裁剪 + 逐个算真实相似度，再取前 60。
+	out, err := similarCandidates(r, side, similar, limit)
 	if err != nil {
 		writeError(w, 500, "查询候选失败")
 		return
 	}
-	defer rows.Close()
-	type cand struct {
-		Item   Item    `json:"item"`
-		Score  float64 `json:"score"`
-		Reason string  `json:"reason"`
-	}
-	out := []cand{}
-	nq := normProduct(similar)
+	writeJSON(w, map[string]interface{}{"items": out})
+}
+
+// searchCandidates 走「SQL 粗筛 + Go 复核 + 分页续取」。
+//
+// SQL 的 LIKE 只作为**超集**过滤器（ASCII 大小写不敏感，中文按字节比对），
+// 真正的判定仍由与早期实现逐字相同的 strings.Contains 完成；
+// 若复核丢掉了行，会继续取下一页，保证仍然返回满 60 条，
+// 而不是「过滤后只剩 3 条」这种与原实现不一致的结果。
+//
+// 两阶段：先只读「能参与匹配的 7 个字段」判断命中，再只为命中的 60 条回读完整明细。
+// 不再为整店数据解码 31 个字段（备注、附件这类长文本是主要开销）。
+func searchCandidates(r *http.Request, side, q string, limit int) ([]candidateRow, error) {
 	qlow := strings.ToLower(q)
+	grouped, err := candidateGroupedSet(r)
+	if err != nil {
+		return nil, err
+	}
+	sideWhere := candidateSideSQL(side)
+	// #nosec G201 -- LIKE 的值走绑定参数，只有固定片段拼进 SQL。
+	sqlQ := `SELECT id, ` + candidateHaystackSQL + ` FROM items
+        WHERE shop_id=? AND COALESCE(discarded_at,'')=''` + sideWhere +
+		` AND (lower(` + candidateHaystackSQL + `) LIKE ? OR ` + candidateHaystackSQL + ` LIKE ?)` +
+		candidateOrderBy + ` LIMIT ? OFFSET ?`
+	// 原始写法也参与匹配：SQLite 的 lower() 只处理 ASCII，
+	// 若关键词本身带非 ASCII 大小写，原串直接比对能兜住这种情况。
+	lowPat := "%" + qlow + "%"
+	rawPat := "%" + q + "%"
+
+	ids := []int64{}
+	const pageSize = 200
+	for offset := 0; len(ids) < limit; {
+		rows, err := db.Query(sqlQ, shopID(r), lowPat, rawPat, pageSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		fetched := 0
+		for rows.Next() {
+			var id int64
+			var hay string
+			if e := rows.Scan(&id, &hay); e != nil {
+				continue
+			}
+			fetched++
+			if grouped[id] {
+				continue
+			}
+			// SQL 的 LIKE 只是超集过滤，真正的判定仍以 Go 端为准。
+			if !strings.Contains(strings.ToLower(hay), qlow) {
+				continue
+			}
+			ids = append(ids, id)
+			if len(ids) >= limit {
+				break
+			}
+		}
+		rows.Close()
+		if fetched < pageSize || len(ids) >= limit {
+			break
+		}
+		offset += fetched
+	}
+
+	hydrated, err := hydrateCandidates(ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]candidateRow, 0, len(hydrated))
+	for _, it := range hydrated {
+		out = append(out, candidateRow{it, 100, "搜索命中"})
+	}
+	return out, nil
+}
+
+// candidateGroupedSet 一次性取出本店「已加入任何联单」的明细 id 集合。
+//
+// 为什么不用 SQL 里的 NOT EXISTS 逐行探针：那样每条候选都要做一次索引探测，
+// 一万条明细就是一万次探测，实测相似搜索单次要 400ms 以上；
+// 而本店的联单成员总数通常是明细的十分之一，一次查完放进 map 只要十几毫秒。
+// 语义完全相同（都是「出现在本店任一联单里」），只是把逐行探测换成了集合查表。
+func candidateGroupedSet(r *http.Request) (map[int64]bool, error) {
+	rows, err := db.Query(`SELECT gi.item_id FROM group_items gi
+        JOIN link_groups g ON g.id=gi.group_id WHERE g.shop_id=?`, shopID(r))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	set := make(map[int64]bool, 64)
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			set[id] = true
+		}
+	}
+	return set, rows.Err()
+}
+
+// hydrateCandidates 按 ids 的顺序回读完整明细。
+//
+// 候选面板只显示 60 条，先算分再回读，可以避免为了 60 条结果去解码整店的
+// 31 个字段（含备注、附件这类长文本），这是相似/关键词路径的主要开销来源。
+func hydrateCandidates(ids []int64) ([]Item, error) {
+	if len(ids) == 0 {
+		return []Item{}, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	// #nosec G201 -- 占位符数量由 len(ids) 决定，值全部走绑定参数。
+	rows, err := db.Query(`SELECT `+itemCols+` FROM items WHERE id IN (`+marks+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byID := make(map[int64]Item, len(ids))
 	for rows.Next() {
 		it, e := scanItem(rows)
 		if e != nil {
 			continue
 		}
-		// 弃单、已经在联单里的不再当候选。
-		// 单独完结的允许进候选：加进联单时会把「单品完结」交还给联单，不冲突。
-		if it.DiscardedAt != "" || grouped[it.ID] {
+		byID[it.ID] = it
+	}
+	out := make([]Item, 0, len(ids))
+	for _, id := range ids {
+		if it, ok := byID[id]; ok {
+			out = append(out, it)
+		}
+	}
+	return out, rows.Err()
+}
+
+// similarCandidates 按归一化商品名做相似度推荐。
+//
+// 关键剪枝：similarity = 1 - dist/max(len)，而 dist >= |la-lb|，
+// 所以分数要 >= 0.55 就必须满足 0.55*la <= lb <= la/0.55。
+// 这给出一个**只依赖长度**的必要条件，可以在 SQL 里先筛掉绝大多数行，
+// 再对剩下的算编辑距离——结果与「对全部商品算一遍」严格一致。
+//
+// 三阶段（先算分、后取详情）：
+//  1. 轻量读 id + product_norm，只够算分，不碰备注/附件等长文本列；
+//  2. Go 端按长度窗 + 编辑距离取前 N；
+//  3. 只为这 N 条回读完整明细。
+func similarCandidates(r *http.Request, side, similar string, limit int) ([]candidateRow, error) {
+	nq := normProduct(similar)
+	out := []candidateRow{}
+	if nq == "" {
+		return out, nil
+	}
+	la := len([]rune(nq))
+	// 浮点边界两侧各放宽 1 个字符，确保不会因为取整把合法候选剪掉；
+	// 真正的阈值判断仍由下面的 similarity 完成。
+	lo := int(float64(la)*0.55) - 1
+	hi := int(float64(la)/0.55) + 1
+	if lo < 0 {
+		lo = 0
+	}
+
+	grouped, err := candidateGroupedSet(r)
+	if err != nil {
+		return nil, err
+	}
+	// 买卖侧过滤仍下推到 SQL：它只依赖本行字段，不产生跨表探测。
+	sideWhere := candidateSideSQL(side)
+	// product_norm 为空的历史行不做长度剪枝（归一化后的长度无法从原始名推断），
+	// 直接放行交给 Go 端判定，避免旧数据被静默漏掉。
+	// #nosec G201 -- 只有固定片段拼进 SQL，值全部走绑定参数。
+	sqlStr := `SELECT id, COALESCE(product_norm,''), COALESCE(product,'') FROM items
+        WHERE shop_id=? AND COALESCE(discarded_at,'')=''` + sideWhere +
+		` AND (COALESCE(product_norm,'')='' OR (length(product_norm) BETWEEN ? AND ?))` +
+		candidateOrderBy
+
+	rows, err := db.Query(sqlStr, shopID(r), lo, hi)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	top := newCandidateTopN(limit)
+	seq := 0
+	for rows.Next() {
+		var id int64
+		var norm, product string
+		if e := rows.Scan(&id, &norm, &product); e != nil {
 			continue
 		}
-		role := "sell"
-		if it.Kind == "purchase" {
-			role = "buy"
-		} else if it.Kind == "standalone" {
-			role = "both"
-		}
-		if side == "buy" && role == "sell" {
+		if grouped[id] {
 			continue
 		}
-		if side == "sell" && role == "buy" {
-			continue
+		// 历史行 product_norm 为空时用原始名现算，与 itemProductNorm 一致。
+		np := norm
+		if np == "" {
+			np = normProduct(product)
 		}
 		score := 0.0
 		reason := ""
-		if q != "" {
-			hay := strings.ToLower(strings.Join([]string{it.Product, it.BuyOrderNo, it.SellOrderNo,
-				it.BuyCounterparty, it.SellCounterparty, it.Note}, " "))
-			if strings.Contains(hay, qlow) {
-				score = 100
-				reason = "搜索命中"
-			} else {
+		if np == nq {
+			// nq 非空（上面已判空），同名直接满分。
+			score = 100
+			reason = "同名"
+		} else {
+			score = similarity(nq, np) * 100
+			if score < 55 {
 				continue
 			}
-		} else if similar != "" {
-			np := itemProductNorm(it)
-			if np == nq && nq != "" {
-				score = 100
-				reason = "同名"
-			} else {
-				score = similarity(nq, np) * 100
-				if score < 55 {
-					continue
-				}
-				reason = "相似推荐"
-			}
-		} else {
-			score = 50
-			reason = "最近录入"
+			reason = "相似推荐"
 		}
-		out = append(out, cand{it, round2(score), reason})
+		// Item 的其它字段留空，回读详情时再补齐；排序只看 Score 和 seq。
+		top.push(candidateRow{Item: Item{ID: id}, Score: round2(score), Reason: reason}, seq)
+		seq++
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
-	if len(out) > limit {
-		out = out[:limit]
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-	writeJSON(w, map[string]interface{}{"items": out})
+	rows.Close()
+
+	ranked := top.result()
+	ids := make([]int64, len(ranked))
+	for i, c := range ranked {
+		ids[i] = c.Item.ID
+	}
+	hydrated, err := hydrateCandidates(ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]Item, len(hydrated))
+	for _, it := range hydrated {
+		byID[it.ID] = it
+	}
+	final := make([]candidateRow, 0, len(ranked))
+	for _, c := range ranked {
+		if it, ok := byID[c.Item.ID]; ok {
+			c.Item = it
+			final = append(final, c)
+		}
+	}
+	return final, nil
 }
 
 var _ = sql.ErrNoRows
@@ -1068,14 +1559,16 @@ func handleGroupsByItem(w http.ResponseWriter, r *http.Request) {
 
 // /api/groups/{id}/settle：完结 / 重开联单。
 // 完结只锁定联单对账；全局在库成本始终按卖单实际带走的成本冲减。
-// 入参 {settled:bool} 缺省则按当前状态取反。
+// 入参 {settled:bool}：显式传值时幂等地设为该状态；完全不传字段才按当前状态取反。
+// 用 *bool 而不是 bool 才能区分「没传」和「明确传了 false」——否则对未完结联单
+// 重复提交 {settled:false} 会被当成「切换」，反而把它完结掉。
 func handleGroupSettle(w http.ResponseWriter, r *http.Request, id int64) {
 	if r.Method != "POST" {
 		writeError(w, 405, "method not allowed")
 		return
 	}
 	var in struct {
-		Settled bool `json:"settled"`
+		Settled *bool `json:"settled"`
 	}
 	if !decodeOptionalJSONBody(w, r, &in, maxTinyJSONBody) {
 		return
@@ -1085,11 +1578,20 @@ func handleGroupSettle(w http.ResponseWriter, r *http.Request, id int64) {
 		writeError(w, 404, "联单不存在")
 		return
 	}
-	// 若未显式传 settled（false 且非意图），取反当前状态
-	newSettled := in.Settled
-	if !in.Settled && cur == "" {
-		// 前端未传 true，且当前未完结 → 默认意图是「完结」
-		newSettled = true
+	currentlySettled := cur != ""
+	newSettled := false
+	if in.Settled != nil {
+		// 显式意图：按请求设置，重复提交同一状态不会改变结果。
+		newSettled = *in.Settled
+	} else {
+		// 未传字段（兼容旧调用）：按当前状态取反。
+		newSettled = !currentlySettled
+	}
+	// 幂等：目标状态与当前一致时不刷新 settled_at，
+	// 否则重复点「完结」会把完结时间一再改写，月结快照的时点就漂了。
+	if newSettled == currentlySettled {
+		writeJSON(w, map[string]interface{}{"ok": true, "settled": newSettled, "settled_at": cur, "unchanged": true})
+		return
 	}
 	val := ""
 	if newSettled {

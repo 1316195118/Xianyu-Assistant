@@ -49,6 +49,14 @@ func initDB() error {
 	if err := migrateLegacy(); err != nil {
 		return err
 	}
+	// 新增功能表在启动时就建好。
+	//
+	// 不建也能用（handler 首次访问时会自建），但那样会有两个副作用：
+	// 一是恢复演练统计新表行数时，若服务刚启动还没人访问过功能页，
+	// 旧库会缺表而统计不出来；二是备份出来的库结构取决于「用过哪些页面」，
+	// 同一版本不同机器结构不一致，排查问题很费劲。
+	ensureAfterSalesTable()
+	ensureMonthlySnapshotsTable()
 	// 同一进程可能切换数据库（测试与本地工具都会这样做）。
 	// 缓存键只含店铺与 URL，不换库清空会把上一份数据库的响应带进新库。
 	apiReadCache.clearAll()

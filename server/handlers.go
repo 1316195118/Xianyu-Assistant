@@ -365,6 +365,13 @@ func writeJSON(w http.ResponseWriter, v interface{}) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// writeJSONStatus 以指定状态码写出 JSON 响应（用于探活等需要非 200 的接口）。
+func writeJSONStatus(w http.ResponseWriter, code int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
 // writeError 以统一 JSON 格式写出错误响应。
 func writeError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -430,9 +437,11 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tags", authWrap(handleTags))
 	mux.HandleFunc("/api/tags/", authWrap(handleTagByID))
 	mux.HandleFunc("/api/backups", authWrap(handleBackups))
-	// 精确匹配优先于前缀路由：预览和恢复不能被当成备份文件名
+	// 精确匹配优先于前缀路由：预览、恢复、演练、镜像状态都不能被当成备份文件名
 	mux.HandleFunc("/api/backups/preview", authWrap(handleBackupPreview))
 	mux.HandleFunc("/api/backups/restore", authWrap(handleBackupRestore))
+	mux.HandleFunc("/api/backups/drill", authWrap(handleBackupDrill))
+	mux.HandleFunc("/api/backups/mirror", authWrap(handleBackupMirrorStatus))
 	mux.HandleFunc("/api/backups/", authWrap(handleBackupFile))
 	mux.HandleFunc("/api/export", authWrap(handleExport))
 	mux.HandleFunc("/api/import", authWrap(handleImport))
@@ -461,6 +470,16 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/consign/settlements", authWrap(handleConsignSettlements))
 	mux.HandleFunc("/api/consign/settlements/", authWrap(handleConsignSettlementByID))
 	mux.HandleFunc("/api/ocr-feedback", authWrap(handleOCRFeedback))
+	// 售后退款 / 退货登记：只记录，不冲减利润与库存（用户明确要求先不动核算口径）
+	mux.HandleFunc("/api/after-sales", authWrap(handleAfterSales))
+	mux.HandleFunc("/api/after-sales/", authWrap(handleAfterSaleByID))
+	// 月结快照：把某月结果拍下来，并与上月做变动解释
+	mux.HandleFunc("/api/operations/monthly-snapshot", authWrap(handleMonthlySnapshot))
+	mux.HandleFunc("/api/operations/monthly-snapshot/", authWrap(handleMonthlySnapshotByMonth))
+	mux.HandleFunc("/api/operations/monthly-snapshots", authWrap(handleMonthlySnapshots))
+	// 站外通知（Webhook）：只发运维事件，不含任何金额明细
+	mux.HandleFunc("/api/webhook", authWrap(handleWebhookSettings))
+	mux.HandleFunc("/api/webhook/test", authWrap(handleWebhookTest))
 	// 草稿 / 界面偏好的服务端副本（浏览器 localStorage 只是缓存）
 	mux.HandleFunc("/api/client-state", authWrap(handleClientState))
 	mux.HandleFunc("/api/backup/verify", authWrap(handleBackupVerify))

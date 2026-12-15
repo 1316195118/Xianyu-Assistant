@@ -1,0 +1,87 @@
+{
+  "batches": [
+    {
+      "age_days": "\u003cvolatile\u003e",
+      "batch_no": "未编号批次",
+      "buy_time": "2026-05-05 10:00:00",
+      "fees": 8,
+      "goods_cost": 120,
+      "id": 3,
+      "landed_cost": 275,
+      "margin": 57.33,
+      "order_no": "",
+      "product": "独立采购货",
+      "profit": 172,
+      "quantity": 2,
+      "remaining_cost": 155,
+      "remaining_qty": 1.13,
+      "revenue": 300,
+      "sales_count": 1,
+      "shipping": 0,
+      "supplier": "未标注供应商"
+    },
+    {
+      "age_days": "\u003cvolatile\u003e",
+      "batch_no": "未编号批次",
+      "buy_time": "2026-04-20 10:00:00",
+      "fees": 0,
+      "goods_cost": 0,
+      "id": 8,
+      "landed_cost": 420,
+      "margin": 0,
+      "order_no": "",
+      "product": "已结算货",
+      "profit": 0,
+      "quantity": 1,
+      "remaining_cost": 0,
+      "remaining_qty": 0,
+      "revenue": 0,
+      "sales_count": 0,
+      "shipping": 0,
+      "supplier": "未标注供应商"
+    },
+    {
+      "age_days": "\u003cvolatile\u003e",
+      "batch_no": "未编号批次",
+      "buy_time": "2026-05-10 09:00:00",
+      "fees": 10,
+      "goods_cost": 620,
+      "id": 1,
+      "landed_cost": 930,
+      "margin": -33.75,
+      "order_no": "",
+      "product": "联单批次货",
+      "profit": -162,
+      "quantity": 3,
+      "remaining_cost": 310,
+      "remaining_qty": 1,
+      "revenue": 480,
+      "sales_count": 1,
+      "shipping": 12,
+      "supplier": "未标注供应商"
+    }
+  ],
+  "summary": {
+    "active_batches": 2,
+    "batches": 3,
+    "generated_at": "\u003cvolatile\u003e",
+    "holding": 465,
+    "profit": 10,
+    "revenue": 780,
+    "suppliers": 1,
+    "unattributed_sales": 1
+  },
+  "suppliers": [
+    {
+      "active_batches": 2,
+      "avg_holding_days": 220.67,
+      "batch_count": 3,
+      "landed_cost": 1625,
+      "margin": 1.28,
+      "profit": 10,
+      "remaining_cost": 465,
+      "revenue": 780,
+      "supplier": "未标注供应商"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onActivated, watch, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { api } from '../api'
 import { confirm } from '../confirm'
 import { undoAction } from '../feedback'
@@ -191,6 +191,55 @@ const sortedGroups = computed(() => {
   // 默认按净利润从高到低，方便看「什么商品好卖、利润高」
   return list.sort((a, b) => (b.stats?.profit || 0) - (a.stats?.profit || 0))
 })
+
+// ---- 分批渲染：保持「按全部联单净利润排序」的语义，只控制一次挂多少个 DOM ----
+//
+// 联单可能上千张，一次性全部渲染会让首屏卡顿、滚动发涩。
+// 这里不改变排序（仍然是全部联单一起排序后的顺序），只做「先渲染前 N 张，
+// 滚到底部再追加 N 张」，因此任何一张联单的排名、位置都不会变。
+const GROUP_PAGE = 40
+const visibleCount = ref(GROUP_PAGE)
+const visibleGroups = computed(() => sortedGroups.value.slice(0, visibleCount.value))
+const hasMoreGroups = computed(() => visibleCount.value < sortedGroups.value.length)
+const sentinel = ref(null)
+let groupObserver = null
+
+function showMoreGroups() {
+  if (!hasMoreGroups.value) return
+  visibleCount.value = Math.min(visibleCount.value + GROUP_PAGE, sortedGroups.value.length)
+}
+
+// 数据变化时重置窗口，避免「上一批数据渲染到 200 条」影响新数据的首屏。
+watch(() => groups.value.length, () => {
+  visibleCount.value = GROUP_PAGE
+})
+
+// 聚焦某个联单时，窗口必须扩到能包含它，否则会找不到节点、滚不过去。
+watch(() => props.focusGroupId, (id) => {
+  if (!id) return
+  const idx = sortedGroups.value.findIndex((g) => g.id === id)
+  if (idx >= 0 && idx >= visibleCount.value) {
+    visibleCount.value = Math.ceil((idx + 1) / GROUP_PAGE) * GROUP_PAGE
+  }
+})
+
+// 触底自动追加：用 IntersectionObserver 而不是 scroll 监听，
+// 后者在长列表里每帧都要读布局，反而更卡。
+function setupGroupObserver() {
+  if (groupObserver) { groupObserver.disconnect(); groupObserver = null }
+  if (!sentinel.value || typeof IntersectionObserver === 'undefined') return
+  groupObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) { showMoreGroups(); break }
+    }
+  }, { rootMargin: '320px' })
+  groupObserver.observe(sentinel.value)
+}
+onMounted(() => nextTick(setupGroupObserver))
+onActivated(() => nextTick(setupGroupObserver))
+watch(sentinel, () => nextTick(setupGroupObserver))
+onBeforeUnmount(() => { if (groupObserver) groupObserver.disconnect() })
+
 const selectedCount = computed(() => form.item_ids.length)
 
 // rememberItem 按编号缓存成员记录，供联单详情快速读取。
@@ -811,9 +860,9 @@ async function toggleSettle(g) {
       </div>
     </section>
 
-    <!-- 联单列表 -->
+    <!-- 联单列表：按全部联单净利润排序后分批渲染，滚动到底自动追加 -->
     <div v-if="sortedGroups.length" class="group-grid">
-      <section v-for="g in sortedGroups" :key="g.id" class="card group-card"
+      <section v-for="g in visibleGroups" :key="g.id" class="card group-card"
                :class="{ focused: focusedId === g.id, settled: isSettled(g) }"
                :data-group-id="g.id" @click="openDetail(g)">
         <div class="gc-head">
@@ -868,6 +917,12 @@ async function toggleSettle(g) {
           </div>
         </div>
       </section>
+      <!-- 触底哨兵：滚到这里就再追加一批，不改变任何联单的排序位置 -->
+      <div v-if="hasMoreGroups" ref="sentinel" class="gc-more gc-more-row">
+        <button type="button" class="btn btn-ghost btn-sm" @click="showMoreGroups">
+          显示更多联单（还有 {{ sortedGroups.length - visibleCount }} 个）
+        </button>
+      </div>
     </div>
     <div v-else-if="!loading" class="card empty">
       <div class="empty-badge"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>

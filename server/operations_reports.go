@@ -55,8 +55,12 @@ func itemMonth(value string) string {
 	return value[:7]
 }
 
-// buildHoldingLots 按现有业务口径计算采购剩余成本和卖单扣减，只做内存派生。
-func buildHoldingLots(items []Item, alloc map[int64]float64) ([]holdingLot, []holdingDeduction) {
+// collectHoldingInputs 只做内存派生，产出「未冲减的采购批次」和「卖单扣减」。
+//
+// 与 applyHoldingDeductions 分开是为了让调用方按需只冲减一次：
+// 之前批次利润里先 buildHoldingLots 丢掉了冲减结果，又重新构造一遍批次再冲减第二次，
+// 同一份数据算了两遍。拆开之后两条路径共用同一份输入，结果必然一致。
+func collectHoldingInputs(items []Item, alloc map[int64]float64) ([]holdingLot, []holdingDeduction) {
 	lots := []holdingLot{}
 	deductions := []holdingDeduction{}
 	for _, it := range items {
@@ -89,6 +93,12 @@ func buildHoldingLots(items []Item, alloc map[int64]float64) ([]holdingLot, []ho
 			}
 		}
 	}
+	return lots, deductions
+}
+
+// buildHoldingLots 按现有业务口径计算采购剩余成本和卖单扣减，只做内存派生。
+func buildHoldingLots(items []Item, alloc map[int64]float64) ([]holdingLot, []holdingDeduction) {
+	lots, deductions := collectHoldingInputs(items, alloc)
 	return applyHoldingDeductions(lots, deductions), deductions
 }
 
@@ -355,20 +365,9 @@ func handleOperationsSupplierProfit(w http.ResponseWriter, r *http.Request) {
 		acc.salesCount++
 	}
 
-	_, deductions := buildHoldingLots(items, alloc)
-	allLots := []holdingLot{}
-	for _, it := range items {
-		if it.Kind != "purchase" || isExternalGoods(it.Source) || it.SettledAt != "" {
-			continue
-		}
-		gross := round2(it.BuyPrice + it.BuyShipping)
-		if gross > 0 {
-			allLots = append(allLots, holdingLot{
-				ID: it.ID, Product: it.Product, Norm: itemProductNorm(it),
-				Gross: gross, BuyTime: it.BuyTime, AgeBand: holdingAgeBand(it.BuyTime),
-			})
-		}
-	}
+	// 只构造一次批次与扣减，也只冲减一次。
+	// 之前先把冲减结果丢掉、再重建批次冲减一遍，多算一次且两处口径容易走偏。
+	allLots, deductions := collectHoldingInputs(items, alloc)
 	allLots = applyHoldingDeductions(allLots, deductions)
 	remaining := map[int64]float64{}
 	for _, lot := range allLots {

@@ -158,6 +158,18 @@ func createBackup(tag string) (string, error) {
 		return "", err
 	}
 	setSetting("backup_last", time.Now().Format("2006-01-02 15:04:05"))
+	// 第二落点：主备份已经写成功，这里失败只降级不报错——
+	// 用户要的是「有一份能用的备份」，第二份坏了不该让整次备份显示失败。
+	if dir := secondBackupDir(); dir != "" {
+		if err := mirrorBackup(dir, name); err != nil {
+			log.Printf("[第二备份失败] %v", err)
+			setSetting("backup_mirror_error", err.Error())
+			notifyWebhook(webhookBackupFailed("全部店铺", "第二备份失败："+err.Error()))
+		} else {
+			setSetting("backup_mirror_error", "")
+			pruneSecond()
+		}
+	}
 	pruneBackups()
 	return name, nil
 }
@@ -216,6 +228,8 @@ func pruneBackups() {
 
 // backupLoop 定时自动备份，启动时先检查一次
 func backupLoop() {
+	// lastWarn 记录上次「备份过期」提醒时间，避免每轮都推。
+	var lastWarn time.Time
 	ticker := time.NewTicker(30 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -227,12 +241,24 @@ func backupLoop() {
 		if !backupEnabled() {
 			continue
 		}
+		now := time.Now()
 		last, _ := time.ParseInLocation("2006-01-02 15:04:05", getSetting("backup_last"), time.Local)
 		if time.Since(last) < time.Duration(backupIntervalHours())*time.Hour {
 			continue
 		}
+		// 「太久了还没备份成」也要提醒：可能是定时任务根本没在跑，或每次都失败。
+		// 48 小时是一个保守阈值（默认间隔 24 小时，连续两次没成功就该有人看）。
+		if time.Since(last) > 48*time.Hour {
+			if now.Sub(lastWarn) > 12*time.Hour {
+				notifyWebhook(webhookBackupStale("全部店铺", int(time.Since(last).Hours())))
+				lastWarn = now
+			}
+		}
 		if _, err := createBackup("auto"); err != nil {
 			fmt.Println("[自动备份失败]", err)
+			// 备份失败是「越拖越危险」的问题，必须主动提醒，否则没人会去看日志。
+			notifyWebhook(webhookBackupFailed("全部店铺", err.Error()))
+			lastWarn = now
 		}
 	}
 }
@@ -248,6 +274,8 @@ func handleBackups(w http.ResponseWriter, r *http.Request) {
 			"last":           getSetting("backup_last"),
 			"dir":            backupDir(),
 			"files":          listBackupFiles(),
+			"second":         buildSecondStatus(),
+			"mirror_error":   getSetting("backup_mirror_error"),
 		})
 	case "POST":
 		name, err := createBackup("manual")

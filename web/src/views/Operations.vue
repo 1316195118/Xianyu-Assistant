@@ -4,6 +4,7 @@ import { api, downloadFile } from '../api'
 import { fmtMoney, fmtNum, shortTime } from '../utils'
 import { switchShop } from '../shopStore'
 import AlipayImport from '../components/AlipayImport.vue'
+import MonthlySnapshot from '../components/MonthlySnapshot.vue'
 
 const props = defineProps({
   refreshKey: { type: Number, default: 0 },
@@ -27,6 +28,7 @@ const tabs = computed(() => {
     { key: 'lots', label: '采购批次', icon: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8' },
     { key: 'suppliers', label: '批次利润', icon: 'M4 19V9M10 19V5M16 19v-7M22 19H2M6 9l4-4 4 5 5-6' },
     { key: 'pricing', label: '定价补货', icon: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6' },
+    { key: 'monthly', label: '月结快照', icon: 'M8 2v4M16 2v4M3 10h18M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z' },
     { key: 'audit', label: '操作审计', icon: 'M12 8v5l3 2M21 12a9 9 0 1 1-3-6.7M21 3v6h-6' },
     { key: 'quality', label: '质量趋势', icon: 'M3 3v18h18M7 15l3-4 3 2 4-6' }
   ]
@@ -1195,6 +1197,7 @@ function openShop(row) {
       </div>
     </section>
 
+    <MonthlySnapshot v-else-if="tab === 'monthly'" :refreshKey="refreshKey" @notify="emit('notify', $event)" />
     <section v-else-if="tab === 'quality'" class="ops-section quality-section" aria-live="polite">
       <div class="ops-section-head">
         <div><h3>数据质量趋势</h3><p>观察最近 84 天健康分与待补数量，确认问题是在收敛还是反复出现。</p></div>

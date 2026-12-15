@@ -297,6 +297,13 @@ const pwdMsg = ref(null)
 const backupOpen = ref(false)
 const backup = ref({ enabled: false, interval_hours: 24, keep: 7, last: '', dir: '', files: [] })
 const backupBusy = ref(false)
+// 第二落点：主盘和备份同归于尽是「有备份但救不了」的典型场景，单独展示。
+const backupSecond = ref({ enabled: false, dir: '', note: '', files: [], count: 0, only_in_main: 0, only_in_second: 0 })
+const mirrorError = ref('')
+// 恢复演练：证明「这份备份真的能恢复」，而不是只有个文件躺在那里。
+const drillBusy = ref(false)
+const drillResult = ref(null)
+const drillSummary = ref({ last: '', name: '', source: '', never_drilled: false })
 const verifyBusy = ref(false)
 const backupMsg = ref(null)
 const backupError = ref('')   // 读取备份状态失败的原因（与「真的没备份」区分开）
@@ -377,12 +384,31 @@ async function loadAuth() {
 // loadBackups 读取备份配置和备份文件列表。
 async function loadBackups() {
   backupError.value = ''
-  try { backup.value = await api.getBackups() }
-  catch (e) {
+  try {
+    const r = await api.getBackups()
+    backup.value = r
+    backupSecond.value = r.second || { enabled: false, dir: '', note: '', files: [], count: 0, only_in_main: 0, only_in_second: 0 }
+    mirrorError.value = r.mirror_error || ''
+  } catch (e) {
     // 读不到 ≠ 没备份过。把状态标成「未知」，界面上说清楚并给重试，
     // 别让首页/设置页把它当成「从未备份」吓人一跳。
     backupError.value = e.message || '备份状态读取失败'
   }
+  loadDrillSummary()
+}
+// loadDrillSummary 读取上次恢复演练的结论（不触发演练）。
+async function loadDrillSummary() {
+  try { drillSummary.value = await api.drillSummary() } catch { /* ignore */ }
+}
+// runDrill 对最新一份备份做完整恢复演练：解包、只读校验、对比行数。
+async function runDrill(name) {
+  drillBusy.value = true; drillResult.value = null
+  try {
+    drillResult.value = await api.drillBackup(name)
+    await loadDrillSummary()
+  } catch (e) {
+    backupMsg.value = { text: '演练失败：' + e.message, ok: false }
+  } finally { drillBusy.value = false }
 }
 
 const presets = [
@@ -418,6 +444,7 @@ onMounted(async () => {
   if (canManageGlobals.value) {
     load()
     loadBackups()
+    loadWebhook()
   } else {
     loading.value = false
   }
@@ -428,6 +455,7 @@ watch(() => props.refreshKey, () => {
   if (canManageGlobals.value) {
     load()
     loadBackups()
+    loadWebhook()
   }
 })
 
@@ -521,6 +549,65 @@ async function previewRestore(file) {
 function signedCount(n) {
   const value = Number(n) || 0
   return value > 0 ? `+${value}` : String(value)
+}
+
+// ---------- 故障通知（Webhook） ----------
+const hookOpen = ref(false)
+const hookBusy = ref(false)
+const hookTesting = ref(false)
+const hookMsg = ref(null)
+const hook = ref({ url: '', enabled: false, has_url: false, draft: '' })
+
+// loadWebhook 读取通知配置。地址已脱敏，draft 留空表示「不修改现有地址」。
+async function loadWebhook() {
+  try {
+    const r = await api.getWebhook()
+    hook.value = { url: r.url || '', enabled: !!r.enabled, has_url: !!r.has_url, draft: '' }
+  } catch {
+    // 读不到就保持原样，不要用默认值把用户已配置的地址在界面上「擦掉」。
+  }
+}
+async function openWebhook() {
+  hookMsg.value = null
+  hookOpen.value = true
+  await loadWebhook()
+}
+// saveWebhook 保存地址与开关。draft 为空时不覆盖已存地址。
+async function saveWebhook() {
+  hookBusy.value = true; hookMsg.value = null
+  try {
+    const payload = { enabled: !!hook.value.enabled }
+    const draft = (hook.value.draft || '').trim()
+    if (draft) payload.url = draft
+    else if (!hook.value.has_url) payload.url = ''
+    const r = await api.saveWebhook(payload)
+    hook.value = { url: r.url || '', enabled: !!r.enabled, has_url: !!r.has_url, draft: '' }
+    hookMsg.value = { text: '通知设置已保存', ok: true }
+  } catch (e) {
+    hookMsg.value = { text: '保存失败：' + e.message, ok: false }
+  } finally { hookBusy.value = false }
+}
+// testWebhook 发送一条测试通知，直接告诉用户成不成。
+async function testWebhook() {
+  hookTesting.value = true; hookMsg.value = null
+  try {
+    await api.testWebhook()
+    hookMsg.value = { text: '测试通知已发出，去群里看看收到没有', ok: true }
+  } catch (e) {
+    hookMsg.value = { text: '发送失败：' + e.message, ok: false }
+  } finally { hookTesting.value = false }
+}
+// clearWebhook 清掉地址并关闭通知。
+async function clearWebhook() {
+  if (!window.confirm('清除后不再推送任何故障提醒，确定吗？')) return
+  hookBusy.value = true; hookMsg.value = null
+  try {
+    const r = await api.saveWebhook({ url: '', enabled: false })
+    hook.value = { url: r.url || '', enabled: !!r.enabled, has_url: !!r.has_url, draft: '' }
+    hookMsg.value = { text: '通知地址已清除', ok: true }
+  } catch (e) {
+    hookMsg.value = { text: '清除失败：' + e.message, ok: false }
+  } finally { hookBusy.value = false }
 }
 // restoreBackup 二次确认后恢复指定备份并重新加载页面。
 async function restoreBackup(file) {
@@ -1012,6 +1099,12 @@ async function test() {
           <span class="set-row-main"><b>数据导出 / 导入</b><small>JSON / CSV / Excel，跨设备迁移</small></span>
           <svg class="set-row-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
         </button>
+        <button v-if="canManageGlobals" class="set-row" @click="openWebhook">
+          <span class="set-row-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></span>
+          <span class="set-row-main"><b>故障通知</b><small>{{ hook.enabled && hook.has_url ? '同步或备份出问题会推送到你的群' : '推送到企业微信 / 钉钉 / 飞书群' }}</small></span>
+          <span class="badge" :class="hook.enabled && hook.has_url ? 'badge-ok' : 'badge-buy'"><span class="dot"></span>{{ hook.enabled && hook.has_url ? '已开启' : '未开启' }}</span>
+          <svg class="set-row-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
         <button class="set-row" @mouseenter="preloadPanel('recycle')" @focus="preloadPanel('recycle')" @click="recycleOpen = true">
           <span class="set-row-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M5 6l1 14h12l1-14"/><path d="M10 11v6M14 11v6"/></svg></span>
           <span class="set-row-main"><b>回收站</b><small>近 7 天的操作，可撤销恢复</small></span>
@@ -1181,10 +1274,61 @@ async function test() {
             <div class="set-actions">
               <button class="btn btn-sm" @click="saveBackupConfig" :disabled="backupBusy">保存设置</button>
               <button class="btn btn-sm btn-quiet" @click="verifyBackupNow" :disabled="verifyBusy"><span v-if="verifyBusy" class="spin"></span>{{ verifyBusy ? '对账中…' : '对账' }}</button>
+              <button class="btn btn-sm btn-quiet" @click="runDrill()" :disabled="drillBusy || !backup.files.length"><span v-if="drillBusy" class="spin"></span>{{ drillBusy ? '演练中…' : '恢复演练' }}</button>
               <button class="btn btn-sm btn-primary" @click="runBackupNow" :disabled="backupBusy"><span v-if="backupBusy" class="spin"></span>立即备份</button>
             </div>
           </div>
           <div class="muted settings-note">备份目录：<code class="mono">{{ backup.dir }}</code> · 共 {{ backup.files.length }} 份 · 新备份为 zip，含数据库与订单截图</div>
+
+          <!-- 第二落点：主盘和备份同归于尽时，这份才是救命的 -->
+          <div class="mirror-card" :class="{ 'mirror-card--off': !backupSecond.enabled }">
+            <div class="mirror-head">
+              <b>第二备份位置</b>
+              <span class="badge" :class="backupSecond.enabled ? 'badge-ok' : 'badge-buy'"><span class="dot"></span>{{ backupSecond.enabled ? '已启用' : '未配置' }}</span>
+            </div>
+            <template v-if="backupSecond.enabled">
+              <div class="muted mirror-path mono">{{ backupSecond.dir }}</div>
+              <div class="mirror-stats">
+                <span>共 {{ backupSecond.count }} 份</span>
+                <span v-if="backupSecond.only_in_main" class="mirror-warn">主目录多 {{ backupSecond.only_in_main }} 份</span>
+                <span v-if="backupSecond.only_in_second" class="mirror-warn">只在第二位置 {{ backupSecond.only_in_second }} 份</span>
+                <span v-if="!backupSecond.only_in_main && !backupSecond.only_in_second">两边一致</span>
+              </div>
+              <div v-if="mirrorError" class="mirror-warn">上次镜像失败：{{ mirrorError }}</div>
+            </template>
+            <div v-else class="muted mirror-tip">
+              {{ backupSecond.note || '设置 BACKUP_DIR_2 环境变量指向另一块磁盘或另一台机器，每份备份会自动复制过去并校验内容一致。' }}
+            </div>
+          </div>
+
+          <!-- 恢复演练结果 -->
+          <div v-if="drillResult" class="drill-card" :class="drillResult.ok ? 'drill-card--ok' : 'drill-card--bad'">
+            <div class="drill-head">
+              <div><b>恢复演练{{ drillResult.ok ? '通过' : '未通过' }}</b><small class="mono">{{ drillResult.name }}</small></div>
+              <span class="badge" :class="drillResult.ok ? 'badge-ok' : 'badge-buy'"><span class="dot"></span>{{ drillResult.ok ? '可恢复' : '不可用' }}</span>
+            </div>
+            <div class="drill-grid">
+              <div><span>交易记录</span><b>{{ drillResult.items }}</b><small>当前差异 {{ signedCount(drillResult.diff_items) }}</small></div>
+              <div><span>联单</span><b>{{ drillResult.groups }}</b><small>当前差异 {{ signedCount(drillResult.diff_groups) }}</small></div>
+              <div><span>附件</span><b>{{ drillResult.attachments }}</b><small>差异 {{ signedCount(drillResult.diff_attach) }}</small></div>
+              <div><span>耗时</span><b>{{ drillResult.elapsed_ms }}ms</b><small>{{ drillResult.source === 'second' ? '取自第二位置' : '取自主目录' }}</small></div>
+            </div>
+            <ul class="drill-checks">
+              <li v-for="c in drillResult.checks" :key="c.name" :class="{ bad: !c.ok }">
+                <span class="drill-dot"></span>{{ c.name }}：{{ c.detail }}
+              </li>
+            </ul>
+            <div v-if="drillResult.warnings.length" class="drill-warnings">
+              <p v-for="w in drillResult.warnings" :key="w">{{ w }}</p>
+            </div>
+          </div>
+          <div v-else-if="drillSummary.never_drilled" class="tip">
+            备份存在但还没演练过。点「恢复演练」实跑一遍，确认真出事时这份拿得回来。
+          </div>
+          <div v-else-if="drillSummary.last" class="muted settings-note">
+            上次演练：{{ drillSummary.last }}（{{ drillSummary.name }}）
+          </div>
+
           <div v-if="backupError" class="tip err" role="alert">
             <span>备份状态没读出来：{{ backupError }}</span>
             <button class="btn btn-sm" @click="loadBackups">重试</button>
@@ -1227,6 +1371,40 @@ async function test() {
           </div>
         </div>
         <div class="modal-foot"><button class="btn btn-primary" @click="backupOpen = false">完成</button></div>
+      </div>
+    </div>
+
+    <!-- 故障通知 -->
+    <div v-if="hookOpen" class="modal-mask set-sheet" @click.self="hookOpen = false">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="故障通知">
+        <div class="modal-head"><h3>故障通知</h3><button class="x" @click="hookOpen = false" aria-label="关闭">×</button></div>
+        <div class="modal-body">
+          <p class="muted set-sheet-desc">同步失效、备份失败这类问题，主动推送到你的群，不用等自己发现。</p>
+          <div class="notice-box">
+            只推送<b>出了什么问题</b>和<b>哪家店</b>，<b>不包含任何金额、利润、明细或买家信息</b>。通知发不出去也不会影响正常使用。
+          </div>
+          <div class="backup-config">
+            <label class="switch-row"><input type="checkbox" v-model="hook.enabled" /><span>启用故障通知</span></label>
+            <div class="cfg-item cfg-wide">
+              <label>Webhook 地址</label>
+              <input class="input" type="url" v-model="hook.draft" :placeholder="hook.has_url ? '已配置，留空则保持不变' : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…'" autocomplete="off" />
+              <small class="cfg-hint">企业微信 / 钉钉 / 飞书群机器人都可以。只接受公网 http(s) 地址。</small>
+            </div>
+            <div v-if="hook.has_url" class="cfg-item cfg-wide">
+              <label>当前地址</label>
+              <code class="mono hook-current">{{ hook.url }}</code>
+              <small class="cfg-hint">为安全起见只显示主机名，中间的密钥不回显。</small>
+            </div>
+            <div class="set-actions">
+              <button class="btn btn-sm" @click="saveWebhook" :disabled="hookBusy"><span v-if="hookBusy" class="spin"></span>保存</button>
+              <button class="btn btn-sm btn-quiet" @click="testWebhook" :disabled="hookBusy || !hook.has_url">{{ hookTesting ? '发送中…' : '发送测试通知' }}</button>
+              <button v-if="hook.has_url" class="btn btn-sm btn-quiet" @click="clearWebhook" :disabled="hookBusy">清除地址</button>
+            </div>
+          </div>
+          <div v-if="hookMsg" class="tip" :class="{ err: !hookMsg.ok }">{{ hookMsg.text }}</div>
+          <div class="muted settings-note">会触发通知的情况：闲鱼登录失效、自动备份失败、超过 48 小时没成功备份、在线更新失败。同类问题 5 分钟内只提醒一次。</div>
+        </div>
+        <div class="modal-foot"><button class="btn btn-primary" @click="hookOpen = false">完成</button></div>
       </div>
     </div>
 

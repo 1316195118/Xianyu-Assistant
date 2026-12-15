@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 )
 
 // seedPerfDB 建临时库并灌入 n 条记录：一半买进、一半卖出，卖出挂在买进单上，
@@ -101,6 +102,105 @@ func makeHoldingCase(n int) ([]holdingLot, []holdingDeduction) {
 		}
 	}
 	return lots, ded
+}
+
+// seedSettledGroupsDB 灌「大量已完结联单」的数据，用来量化统计附加接口的 N+1。
+//
+// 每张联单 = 1 买 + 1 卖 + 1 条外部成交，且都标成已完结，
+// 这样 handleStatsExtras 会逐张联单走 computeGroupStats 分支。
+func seedSettledGroupsDB(b testing.TB, groups int) {
+	b.Helper()
+	os.Setenv("DB_PATH", b.TempDir()+"/perf-groups.db")
+	if err := initDB(); err != nil {
+		b.Fatalf("initDB: %v", err)
+	}
+	b.Cleanup(func() {
+		if db != nil {
+			db.Close()
+			db = nil
+		}
+		os.Unsetenv("DB_PATH")
+	})
+	ts := time.Now().AddDate(0, 0, -30).Format("2006-01-02 15:04:05")
+	tx, err := db.Begin()
+	if err != nil {
+		b.Fatalf("begin: %v", err)
+	}
+	for i := 0; i < groups; i++ {
+		product := fmt.Sprintf("完结商品%d", i%50)
+		res, err := tx.Exec(`INSERT INTO items
+            (shop_id, product, product_norm, parent_id, quantity, buy_price, buy_time, created_at, updated_at)
+            VALUES (1,?,?,0,1,?,?,?,?)`, product, product, 300+i%7, ts, ts, ts)
+		if err != nil {
+			b.Fatalf("insert buy: %v", err)
+		}
+		pid, _ := res.LastInsertId()
+		if _, err := tx.Exec(`INSERT INTO items
+            (shop_id, product, product_norm, parent_id, quantity, unit_cost, sell_price, sell_fee, sell_net, sell_time, created_at, updated_at)
+            VALUES (1,?,?,?,1,?,?,?,?,?,?,?)`,
+			product, product, pid, 200+i%5, 400+i%9, 10, 390+i%9, ts, ts, ts); err != nil {
+			b.Fatalf("insert sale: %v", err)
+		}
+		gres, err := tx.Exec(`INSERT INTO link_groups (shop_id, title, settled_at, created_at, updated_at)
+            VALUES (1,?,?,?,?)`, fmt.Sprintf("完结联单%d", i), ts, ts, ts)
+		if err != nil {
+			b.Fatalf("insert group: %v", err)
+		}
+		gid, _ := gres.LastInsertId()
+		if _, err := tx.Exec(`INSERT INTO group_externals (group_id, shop_id, kind, product, amount, quantity, deal_time, created_at, updated_at)
+            VALUES (?,1,'sell',?,?,1,?,?,?)`, gid, product+"外", 50, ts, ts, ts); err != nil {
+			b.Fatalf("insert external: %v", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatalf("commit: %v", err)
+	}
+}
+
+// BenchmarkSettledGroupsOldWay 复刻优化前的写法：逐张联单各发两条查询。
+// 只用于对照，不进生产路径。
+func BenchmarkSettledGroupsOldWay(b *testing.B) {
+	seedSettledGroupsDB(b, 600)
+	rows, err := db.Query(`SELECT id FROM link_groups WHERE settled_at<>'' AND shop_id=?`, 1)
+	if err != nil {
+		b.Fatalf("groups: %v", err)
+	}
+	gids := []int64{}
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			gids = append(gids, id)
+		}
+	}
+	rows.Close()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		total := 0.0
+		for _, gid := range gids {
+			gi, _, _ := loadGroupItems(gid, 1)
+			ge := loadGroupExternals(gid, 1)
+			st := computeGroupStats(gi, ge)
+			total += st.Profit
+		}
+		if total == -1 {
+			b.Fatalf("unreachable")
+		}
+	}
+}
+
+// BenchmarkStatsExtrasSettledGroups 统计附加接口在「大量已完结联单」下的表现。
+// 优化前对每张联单各发两条查询（成员 + 外部成交），这里是 N+1 的典型现场。
+func BenchmarkStatsExtrasSettledGroups(b *testing.B) {
+	seedSettledGroupsDB(b, 600)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		req := httptest.NewRequest("GET", "/api/stats/extras", nil)
+		w := httptest.NewRecorder()
+		handleStatsExtras(w, req)
+		if w.Code != 200 {
+			b.Fatalf("status=%d body=%.200s", w.Code, w.Body.String())
+		}
+	}
 }
 
 // BenchmarkHoldingDeductions 对照新旧两版冲减算法：同一份输入，只比算法本身。
@@ -200,6 +300,56 @@ func BenchmarkGroupsList(b *testing.B) {
 		if w.Code != 200 {
 			b.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 		}
+	}
+}
+
+// BenchmarkGroupCandidates 联单候选搜索的三条路径。
+// 前端每敲一个字都会打一次，必须各自单独量化：空参走「最近录入」、
+// 关键词走 LIKE 粗筛 + 复核、相似走长度裁剪 + 编辑距离。
+func BenchmarkGroupCandidates(b *testing.B) {
+	seedPerfDB(b, 5000)
+	cases := []struct{ name, query string }{
+		{"empty", ""},
+		{"keyword", "?q=测试商品1"},
+		{"similar", "?similar=测试商品1"},
+		{"keyword-miss", "?q=不存在的商品名xyz"},
+	}
+	for _, c := range cases {
+		c := c
+		b.Run(c.name, func(b *testing.B) {
+			path := "/api/groups/candidates" + c.query
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest("GET", path, nil)
+				w := httptest.NewRecorder()
+				handleGroupCandidates(w, req)
+				if w.Code != 200 {
+					b.Fatalf("%s status=%d body=%.200s", c.name, w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkGroupCandidatesOldAlgo 用参考实现（整店读取 + 全量排序）跑同样的输入，
+// 作为同机同数据的前后对照。参考实现不经过 JSON 序列化，所以它比旧的上线路径略快，
+// 拿它当分母得到的提速比是**保守值**。
+func BenchmarkGroupCandidatesOldAlgo(b *testing.B) {
+	seedPerfDB(b, 5000)
+	cases := []struct{ name, q, similar string }{
+		{"empty", "", ""},
+		{"keyword", "测试商品1", ""},
+		{"similar", "", "测试商品1"},
+		{"keyword-miss", "不存在的商品名xyz", ""},
+	}
+	for _, c := range cases {
+		c := c
+		b.Run(c.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				if got := refGroupCandidates(1, c.q, c.similar, "", 60); len(got) > 60 {
+					b.Fatalf("返回条数超限: %d", len(got))
+				}
+			}
+		})
 	}
 }
 

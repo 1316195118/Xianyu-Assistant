@@ -1,0 +1,68 @@
+{
+  "items": [
+    {
+      "age_band": "90天以上",
+      "age_days": "\u003cvolatile\u003e",
+      "batch_no": "",
+      "buy_time": "2026-05-10 09:00:00",
+      "id": 1,
+      "landed_cost": 930,
+      "note": "",
+      "order_no": "",
+      "product": "联单批次货",
+      "quantity": 3,
+      "remaining_cost": 310,
+      "remaining_qty": 1,
+      "settled": false,
+      "sold_out": false,
+      "supplier": "",
+      "unit_landed": 310,
+      "updated_at": ""
+    },
+    {
+      "age_band": "90天以上",
+      "age_days": "\u003cvolatile\u003e",
+      "batch_no": "",
+      "buy_time": "2026-05-05 10:00:00",
+      "id": 3,
+      "landed_cost": 275,
+      "note": "",
+      "order_no": "",
+      "product": "独立采购货",
+      "quantity": 2,
+      "remaining_cost": 155,
+      "remaining_qty": 1.13,
+      "settled": false,
+      "sold_out": false,
+      "supplier": "",
+      "unit_landed": 137.5,
+      "updated_at": ""
+    },
+    {
+      "age_band": "90天以上",
+      "age_days": "\u003cvolatile\u003e",
+      "batch_no": "",
+      "buy_time": "2026-04-20 10:00:00",
+      "id": 8,
+      "landed_cost": 420,
+      "note": "",
+      "order_no": "",
+      "product": "已结算货",
+      "quantity": 1,
+      "remaining_cost": 0,
+      "remaining_qty": 0,
+      "settled": true,
+      "sold_out": true,
+      "supplier": "",
+      "unit_landed": 420,
+      "updated_at": ""
+    }
+  ],
+  "summary": {
+    "active": 2,
+    "batches": 3,
+    "old_remaining": 465,
+    "remaining": 465,
+    "total_landed": 1625
+  }
+}

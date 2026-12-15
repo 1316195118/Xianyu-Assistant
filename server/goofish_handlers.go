@@ -105,6 +105,9 @@ func gfMarkSyncError(shop int64, reason string) {
 	}
 	realtimeHub.publish("GET", "/api/goofish/status", "system",
 		"闲鱼自动同步失败："+reason+hint, shop)
+	// 同步失效属于「没人看着就会一直失败」的事，顺手推到站外。
+	// 通知里只有店铺名和原因，没有任何金额或明细。
+	notifyWebhook(webhookSyncFailed(shopNameOf(shop), reason))
 }
 
 // gfClearSyncError 绑定成功或同步成功后清除失效状态。

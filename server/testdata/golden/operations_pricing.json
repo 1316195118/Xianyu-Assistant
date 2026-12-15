@@ -1,0 +1,46 @@
+{
+  "assumption": "预计费用率优先取同商品历史中位数，无历史时按 2.6%；运费取历史实际值。",
+  "items": [
+    {
+      "average_price": 300,
+      "expected_margin": 52.16,
+      "expected_profit": 148.65,
+      "fee_rate": 2.67,
+      "floor_price": 144,
+      "high_price": 300,
+      "last_price": 300,
+      "low_price": 300,
+      "norm": "独立采购货",
+      "product": "独立采购货",
+      "reason": "在库已 \u003cn\u003e 天，建议先清库存再补货",
+      "recommended_price": 285,
+      "restock": false,
+      "sales": 1,
+      "shipping": 0,
+      "stock_age_days": "\u003cvolatile\u003e",
+      "stock_cost": 275,
+      "unit_cost": 128.75
+    },
+    {
+      "average_price": 480,
+      "expected_margin": 27.3,
+      "expected_profit": 124.5,
+      "fee_rate": 2.08,
+      "floor_price": 358,
+      "high_price": 480,
+      "last_price": 480,
+      "low_price": 480,
+      "norm": "联单批次货",
+      "product": "联单批次货",
+      "reason": "在库已 \u003cn\u003e 天，建议先清库存再补货",
+      "recommended_price": 456,
+      "restock": false,
+      "sales": 1,
+      "shipping": 12,
+      "stock_age_days": "\u003cvolatile\u003e",
+      "stock_cost": 930,
+      "unit_cost": 310
+    }
+  ],
+  "target_margin": 25
+}

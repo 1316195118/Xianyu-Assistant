@@ -208,6 +208,10 @@ func handleBatchUpdate(w http.ResponseWriter, r *http.Request) {
 // 4. 健康检查：GET /api/health（可不包 authWrap）
 // ============================================================
 
+// handleHealth 探活接口：免鉴权，供 Docker / 监控使用。
+// ok 必须反映真实可用性——数据库不可用时返回 503 + ok:false，
+// 否则编排系统会把「进程还在但用不了」当成健康，永远不重启也不告警。
+// version / build 仍照旧暴露，方便运维脚本不登录就能读到版本。
 func handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
 		writeError(w, 405, "method not allowed")
@@ -217,13 +221,20 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	if db != nil {
 		dbOK = db.Ping() == nil
 	}
-	writeJSON(w, map[string]interface{}{
-		"ok":          true,
+	payload := map[string]interface{}{
+		"ok":          dbOK,
 		"db":          dbOK,
 		"build":       buildVersion,
 		"version":     buildVersion,
 		"backup_last": getSetting("backup_last"),
-	})
+	}
+	if dbOK {
+		writeJSON(w, payload)
+		return
+	}
+	// 保留原有 JSON 结构，只把状态码和 ok 改成失败，便于探针与前端同时识别。
+	payload["error"] = "数据库不可用"
+	writeJSONStatus(w, http.StatusServiceUnavailable, payload)
 }
 
 // ============================================================
@@ -610,10 +621,25 @@ func handleStatsExtras(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		gr.Close()
+
+		// 批量补全：原来对每个联单各发两条查询（成员 + 外部成交），
+		// 上千个已完结联单就是两千次往返；现在固定 3 条查询，与联单数量无关。
+		gids := make([]int64, len(groups))
+		for i, g := range groups {
+			gids[i] = g.id
+		}
+		itemsByGroup, ierr := loadGroupItemsBulk(gids, shopID(r))
+		if ierr != nil {
+			itemsByGroup = map[int64][]Item{}
+		}
+		extsByGroup, eerr := loadGroupExternalsBulk(gids, shopID(r))
+		if eerr != nil {
+			extsByGroup = map[int64][]GroupExternal{}
+		}
+
 		for _, g := range groups {
-			gi, _, _ := loadGroupItems(g.id, shopID(r))
-			ge := loadGroupExternals(g.id, shopID(r))
-			st := computeGroupStats(gi, ge)
+			gi := itemsByGroup[g.id]
+			st := computeGroupStats(gi, extsByGroup[g.id])
 			// 没有买进成本的联单利润是虚的（纯卖按卖多少赚多少），与单品榜口径保持一致，不进榜
 			if st.Goods <= 0 || st.Profit <= 0 {
 				continue

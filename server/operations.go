@@ -1099,7 +1099,14 @@ func handleOperationsLots(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "读取采购批次失败")
 		return
 	}
-	alloc := loadGroupAlloc(sid)
+	// 复用刚读进内存的明细算分摊：口径与 loadGroupAllocChecked 完全一致，
+	// 但省掉一次全店 items 扫描。联单读取失败时显式报错，
+	// 不能把成本静默当成 0（那会让剩余成本虚高、利润虚高）。
+	alloc, err := groupAllocFromItems(sid, items)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取采购批次失败")
+		return
+	}
 	base := map[int64]Item{}
 	lots := []holdingLot{}
 	deductions := []holdingDeduction{}
@@ -1367,7 +1374,12 @@ func handleOperationsPricing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "读取定价数据失败")
 		return
 	}
-	alloc := loadGroupAlloc(sid)
+	// 同 handleOperationsLots：复用已读明细算分摊，省一次全店扫描。
+	alloc, err := groupAllocFromItems(sid, items)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取定价数据失败")
+		return
+	}
 	rates := opsFeeRates(items)
 	type agg struct {
 		name      string

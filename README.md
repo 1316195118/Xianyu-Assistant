@@ -128,6 +128,22 @@ Compose 的 `environment` 只保留运行端口 `PORT=8080` 和时区 `TZ=Asia/S
 - 更新：执行 `docker compose pull`，再执行 `docker compose up -d`。不需要改版本号或重新构建，容器重建后仍会使用原来的卷，数据不会丢。
 - 从旧镜像名迁移：使用仓库里的最新 Compose 文件，执行 `docker compose down --remove-orphans`、`docker compose pull`、`docker compose up -d`。`down` 不要加 `-v`，三个命名卷会保留。
 - 备份：程序备份、数据库和附件分别保存在 `xianyu-backup`、`xianyu-data`、`xianyu-config` 三个 Docker 命名卷中；可以在应用里导出备份，也可以把三个卷纳入 NAS 快照。
+- 第二备份位置（可选）：主备份和数据库在同一个卷里，卷坏了会一起没。想让备份真正独立，可再加一个卷或宿主目录，并在 `environment` 里设置 `BACKUP_DIR_2`：
+
+  ```yaml
+      environment:
+        TZ: Asia/Shanghai
+        PORT: "8080"
+        BACKUP_DIR_2: /backup2
+      volumes:
+        - xianyu-data:/data
+        - xianyu-config:/config
+        - xianyu-backup:/backup
+        - /volume2/xianyu-mirror:/backup2   # 换到另一块盘或另一台机器的挂载点
+  ```
+
+  每次备份生成后会自动复制一份到该目录，并校验两边内容完全一致；不一致的那份会被删掉，不会留下看似存在、实际不可用的副本。不设置这个变量时功能关闭，行为和以前完全一样。
+- 恢复演练：应用「设置 → 自动备份 → 恢复演练」会真正解包一份备份、只读打开数据库、跑完整性检查、统计记录与附件数量，再和当前账本对比。全程在临时目录进行，不会碰线上数据库和截图。建议每月点一次——文件存在不等于备份能恢复。
 - 排错：先看 `docker compose logs --tail=200`；健康状态可用 `docker compose ps` 查看。
 - 安全：不要把 `18083` 直接映射到公网。需要外网访问时，在 NAS 或路由器上配置 HTTPS 反向代理，并只开放认证后的入口。镜像默认以非 root 用户运行；如果改用本机目录绑定 `/data`、`/config`、`/backup`，请先确保目录对该容器用户可写，否则启动或备份会失败。
 

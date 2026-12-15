@@ -10,6 +10,9 @@
 #   config/ —— 其他运行期文件（附件截图等）
 #   backup/ —— 自动/手动备份
 #
+# 想再加一层保险，可以取消下面 BACKUP_DIR_2 的注释并挂载第二块盘：
+# 每份备份会自动复制过去并校验内容一致。
+#
 # 用户无需填写版本号，始终拉取 latest。
 services:
   xianyu-assistant:
@@ -23,14 +26,20 @@ services:
     environment:
       TZ: Asia/Shanghai
       PORT: "8080"
+      # 第二备份位置（可选）：把备份再复制一份到另一块盘。
+      # 启用时同时取消下面 volumes 里 backup2 的注释。
+      # BACKUP_DIR_2: /backup2
     volumes:
       - xianyu-data:/data
       - xianyu-config:/config
       - xianyu-backup:/backup
+      # - /path/to/another/disk/xianyu-mirror:/backup2
     healthcheck:
       # 用 alpine 自带的 busybox wget 探活；绝对不能拿二进制自身当探针，
       # 那会额外拉起一个实例（抢端口/写同一份数据）。
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/version"]
+      # 必须探 /api/health：它免鉴权、且数据库不可用时返回 503。
+      # 探 /api/version 会在设过密码后被判 401，容器永远「不健康」。
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -74,3 +74,7 @@ __pycache__/
 
 # 版本锁文件（FileLock 运行时产生，不入库）
 version/.lock
+
+# 发布中断现场（tools/release_journal.py 的临时备份，不入库）
+version/.release-in-progress/
+

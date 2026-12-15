@@ -616,7 +616,60 @@ tbody tr:hover { background: #fbfcfe; }
 .cfg-item { display: flex; flex-direction: column; gap: 5px; }
 .cfg-item label { font-size: calc(12px * var(--fs-scale)); font-weight: 600; color: var(--text-2); }
 .cfg-item .input { width: 90px; }
+/* 通知地址这种长输入要占满一行，不然只能看到半截 URL */
+.cfg-item.cfg-wide { flex: 1 1 100%; min-width: 0; }
+.cfg-item.cfg-wide .input { width: 100%; }
+.cfg-hint { font-size: calc(11.5px * var(--fs-scale)); color: var(--text-3); line-height: 1.5; }
+.hook-current {
+  display: block; padding: 7px 10px; border-radius: 9px;
+  background: var(--surface-2, color-mix(in srgb, var(--text) 5%, transparent));
+  font-size: calc(12px * var(--fs-scale)); word-break: break-all;
+}
 .back-head, .back-row { grid-template-columns: 1fr 90px 150px 110px; }
+/* 第二备份位置 */
+.mirror-card {
+  margin-top: 14px; padding: 13px 15px; border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--brand-deep) 26%, var(--border));
+  background: linear-gradient(125deg, color-mix(in srgb, var(--brand-soft) 70%, var(--surface)), var(--surface) 70%);
+  display: grid; gap: 7px;
+}
+.mirror-card--off {
+  border-style: dashed; border-color: var(--border);
+  background: var(--surface-2, color-mix(in srgb, var(--text) 4%, transparent));
+}
+.mirror-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mirror-head b { font-size: calc(13.5px * var(--fs-scale)); }
+.mirror-path { font-size: calc(12px * var(--fs-scale)); word-break: break-all; }
+.mirror-stats { display: flex; flex-wrap: wrap; gap: 12px; font-size: calc(12px * var(--fs-scale)); color: var(--text-2); }
+.mirror-tip { font-size: calc(12px * var(--fs-scale)); line-height: 1.55; }
+.mirror-warn { color: var(--up); font-size: calc(12px * var(--fs-scale)); }
+/* 恢复演练结果 */
+.drill-card {
+  margin-top: 14px; padding: 14px 15px; border-radius: 13px; display: grid; gap: 11px;
+  border: 1px solid var(--border); background: var(--surface);
+}
+.drill-card--ok { border-color: color-mix(in srgb, var(--ok, #22a06b) 38%, var(--border)); }
+.drill-card--bad { border-color: color-mix(in srgb, var(--up) 45%, var(--border)); }
+.drill-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.drill-head > div { display: grid; gap: 3px; min-width: 0; }
+.drill-head b { font-size: calc(14px * var(--fs-scale)); }
+.drill-head small { color: var(--text-3); word-break: break-all; }
+.drill-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.drill-grid > div { display: grid; gap: 2px; padding: 9px 11px; border-radius: 10px; background: var(--surface-2, color-mix(in srgb, var(--text) 4%, transparent)); }
+.drill-grid span { font-size: calc(11px * var(--fs-scale)); color: var(--text-3); }
+.drill-grid b { font-size: calc(15px * var(--fs-scale)); }
+.drill-grid small { font-size: calc(11px * var(--fs-scale)); color: var(--text-3); }
+.drill-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.drill-checks li { display: flex; align-items: baseline; gap: 7px; font-size: calc(12px * var(--fs-scale)); color: var(--text-2); }
+.drill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok, #22a06b); flex: none; transform: translateY(-1px); }
+.drill-checks li.bad .drill-dot { background: var(--up); }
+.drill-checks li.bad { color: var(--up); }
+.drill-warnings { display: grid; gap: 4px; font-size: calc(12px * var(--fs-scale)); color: var(--text-2); }
+.drill-warnings p { margin: 0; padding-left: 13px; position: relative; }
+.drill-warnings p::before { content: '·'; position: absolute; left: 3px; }
+@media (max-width: 640px) {
+  .drill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .data-actions, .import-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .restore-preview {
   margin-top: 14px; padding: 15px; border: 1px solid color-mix(in srgb, var(--brand-deep) 28%, var(--border));
@@ -6651,6 +6704,13 @@ html[data-theme="dark"] .rec-table .meta-sep { color: #4a5464; }
 .group-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
 @media (max-width: 1360px) { .group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .group-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+
+/* 分批渲染的「显示更多」：横跨整行，居中；不分批时不存在这个节点。 */
+.group-grid > .gc-more-row {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 0; padding: 6px 0 2px;
+}
 
 .group-card {
   height: 100%; padding: 13px 14px 10px; cursor: pointer;

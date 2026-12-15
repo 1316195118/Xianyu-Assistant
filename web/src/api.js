@@ -393,6 +393,15 @@ export const api = {
   deleteBackup(name) { return req('/api/backups/' + encodeURIComponent(name), { method: 'DELETE' }) },
   // backupUrl 生成备份文件下载地址。
   backupUrl(name) { return '/api/backups/' + encodeURIComponent(name) },
+  // drillBackup 对指定备份（不传则最新一份）做一次恢复演练。
+  drillBackup(name) {
+    return req('/api/backups/drill', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(name ? { name } : {})
+    })
+  },
+  // drillSummary 读取上次恢复演练的时间与结果。
+  drillSummary() { return req('/api/backups/drill') },
   // ---------- 导出 / 导入 ----------
   // 导出走浏览器直链（location.href / <a download>），无法携带 X-Shop-Id，
   // 所以必须把店铺拼进 query。否则在店铺 B 点导出，拿到的是默认店铺的数据。
@@ -570,6 +579,45 @@ export const api = {
   deleteConsignSettlement(id) {
     return req('/api/consign/settlements/' + id, { method: 'DELETE' })
   },
+  // 月结快照：读某月快照 + 变动解释。
+  monthlySnapshot(month) {
+    return req('/api/operations/monthly-snapshot?month=' + encodeURIComponent(month))
+  },
+  // settleMonth 给某月拍快照（已有则覆盖）。
+  settleMonth(month, note = '') {
+    return req('/api/operations/monthly-snapshot', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ month, note })
+    })
+  },
+  // monthlySnapshots 列出已结账月份。
+  monthlySnapshots() { return req('/api/operations/monthly-snapshots') },
+  // dropMonth 作废某月快照（不动明细）。
+  dropMonth(month) {
+    return req('/api/operations/monthly-snapshot/' + encodeURIComponent(month), { method: 'DELETE' })
+  },
+  // 售后退款 / 退货：只记录，不冲减利润与库存。
+  // afterSales 列出售后记录（可按 status / item_id 过滤）。
+  afterSales(params = {}) {
+    const q = new URLSearchParams(params).toString()
+    return req('/api/after-sales' + (q ? '?' + q : ''))
+  },
+  // createAfterSale 登记一条售后。
+  createAfterSale(data) {
+    return req('/api/after-sales', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+    })
+  },
+  // updateAfterSale 修改售后记录。
+  updateAfterSale(id, data) {
+    return req('/api/after-sales/' + id, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+    })
+  },
+  // deleteAfterSale 删除售后记录。
+  deleteAfterSale(id) {
+    return req('/api/after-sales/' + id, { method: 'DELETE' })
+  },
   // ocrFeedback 提交识别校正样本，用于改进后续解析。
   ocrFeedback(data) {
     return req('/api/ocr-feedback', {
@@ -579,6 +627,22 @@ export const api = {
   },
   // verifyBackup 校验最新完整备份的数据库和附件内容。
   verifyBackup() { return req('/api/backup/verify') },
+  // ---------- 站外通知（Webhook） ----------
+  // getWebhook 读取通知配置；地址只回显主机名，不含 token。
+  getWebhook() { return req('/api/webhook') },
+  // saveWebhook 保存通知地址与开关。
+  saveWebhook(cfg) {
+    return req('/api/webhook', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg)
+    })
+  },
+  // testWebhook 发一条测试通知，确认地址可用。
+  testWebhook() {
+    return req('/api/webhook/test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    })
+  },
   // ---------- 经营中心 ----------
   // operationsHealth 读取经营中心数据体检结果。
   operationsHealth() { return req('/api/operations/health') },
