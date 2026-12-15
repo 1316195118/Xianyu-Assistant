@@ -74,7 +74,7 @@
   "suppliers": [
     {
       "active_batches": 2,
-      "avg_holding_days": 220.67,
+      "avg_holding_days": "\u003cvolatile\u003e",
       "batch_count": 3,
       "landed_cost": 1625,
       "margin": 1.28,

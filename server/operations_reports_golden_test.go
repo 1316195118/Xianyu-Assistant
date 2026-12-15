@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -118,19 +119,28 @@ func goldenFixture(t *testing.T) {
 // volatileKeys 是快照里必须归一化的字段：它们随「运行时刻」变化，
 // 而不是随业务口径变化，原样入库会让快照第二天就失效。
 //
-//	generated_at   —— 报表生成时间戳
-//	age_days       —— 库龄天数（相对今天计算）
-//	stock_age_days —— 定价建议里的在库天数（同上，另一套字段名）
+//	generated_at —— 报表生成时间戳
 //
-// age_band 不归一化：它是分档（30/60/90/以上），只要 fixture 时间固定就不随日期跳档，
+// 天数类字段（age_days / stock_age_days / avg_holding_days …）不在这里逐个列举，
+// 而是由 isVolatileKey 按 <something>_days 规则统一命中——之前手动列一条漏一条，
+// 本地过了、CI 换台机器跑就红，白瞎一次版本号。
+//
+// age_band 故意不归一化：它是分档（30/60/90/以上），只要 fixture 时间固定就不随日期跳档，
 // 万一真跳说明了分档边界有问题，那时失败正是我们想要的。
 //
 // reason 文案里带天数（"在库已 219 天"），数字每天加一，整段做正则替换，
 // 否则快照仍然第二天就红。替换只抹掉那个数字，文案其余部分照旧受保护。
 var volatileKeys = map[string]bool{
-	"generated_at":   true,
-	"age_days":       true,
-	"stock_age_days": true,
+	"generated_at": true,
+}
+
+// isVolatileKey 判断某个字段是否随「运行时刻」而非业务口径变化。
+func isVolatileKey(k string) bool {
+	if volatileKeys[k] {
+		return true
+	}
+	// 任何以 _days 结尾的字段都是「相对今天算出来的天数」，必然每天变。
+	return strings.HasSuffix(k, "_days")
 }
 
 // ageTextPattern 匹配文案中随日期变化的天数片段，例如「在库已 219 天」。
@@ -142,7 +152,7 @@ func normalizeSnapshot(v interface{}) interface{} {
 	case map[string]interface{}:
 		out := make(map[string]interface{}, len(t))
 		for k, val := range t {
-			if volatileKeys[k] {
+			if isVolatileKey(k) {
 				out[k] = "<volatile>"
 				continue
 			}
@@ -190,6 +200,77 @@ func snapshotReports(t *testing.T, h http.Handler) map[string]string {
 		out[name] = string(pretty)
 	}
 	return out
+}
+
+// TestGoldenSnapshotHasNoDateDependentFields 是本文件自己的守卫。
+//
+// 背景：黄金快照两次都因为「天数类字段没归一化」而在 CI 上失败——
+// 第一次漏了 stock_age_days，第二次漏了 avg_holding_days。
+// 手动列字段名的做法注定还会漏，所以这里改成对规则本身做断言：
+// 任何 _days 结尾的字段都必须被 isVolatileKey 命中。
+//
+// 再加一层：把归一化后的快照反过来扫一遍，确认没有残留的裸数字天数。
+func TestGoldenSnapshotHasNoDateDependentFields(t *testing.T) {
+	// 1) 规则本身：所有 _days 结尾的字段都必须算易变
+	cases := []string{
+		"age_days", "stock_age_days", "avg_holding_days", "max_holding_days",
+		"_days", "holding_days", "restock_days",
+	}
+	for _, k := range cases {
+		if !isVolatileKey(k) {
+			t.Errorf("字段 %q 以 _days 结尾却不被当作易变字段，会随日期变化导致快照失效", k)
+		}
+	}
+	// 2) 不能误伤：这些字段虽然带 day/age 但不是「相对今天的天数」
+	for _, k := range []string{
+		"age_band", "average_price", "generated_at2", "days_count",
+	} {
+		if isVolatileKey(k) {
+			t.Errorf("字段 %q 被误判为易变字段，会掩盖真正的口径变化", k)
+		}
+	}
+	// generated_at 仍需单独列出（不以 _days 结尾）
+	if !isVolatileKey("generated_at") {
+		t.Error("generated_at 必须算易变字段")
+	}
+}
+
+// TestNormalizeSnapshotCoversReportFields 用真实的报表输出验证归一化覆盖完整。
+//
+// 与 TestGoldenSnapshotHasNoDateDependentFields 的分工：
+// 前者测规则，这个测「实际数据里确实没有漏网的易变字段」。
+// 做法是把归一化后的 JSON 重新扫一遍，任何 _days 键都应该是占位符。
+func TestNormalizeSnapshotCoversReportFields(t *testing.T) {
+	h := newExtrasEnv(t)
+	goldenFixture(t)
+	got := snapshotReports(t, h)
+
+	for name, body := range got {
+		var v interface{}
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatalf("%s 快照不是合法 JSON: %v", name, err)
+		}
+		var walk func(node interface{}, path string)
+		walk = func(node interface{}, path string) {
+			switch n := node.(type) {
+			case map[string]interface{}:
+				for k, val := range n {
+					if strings.HasSuffix(k, "_days") {
+						if s, ok := val.(string); !ok || s != "<volatile>" {
+							t.Errorf("%s 里 %s.%s 未被归一化（值=%v），换个日期跑就会失败",
+								name, path, k, val)
+						}
+					}
+					walk(val, path+"."+k)
+				}
+			case []interface{}:
+				for i, val := range n {
+					walk(val, path+"["+string(rune('0'+i%10))+"]")
+				}
+			}
+		}
+		walk(v, name)
+	}
 }
 
 // TestOperationsReportsGolden 锁定四个经营报表的完整输出。
