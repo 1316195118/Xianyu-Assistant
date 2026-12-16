@@ -780,9 +780,12 @@ func buildMonthlySummarySheet(st *xlStyleBook, sid int64, items []Item) *xlSheet
 	totalN := st.xf(xlFont{bold: true}, totalFill, totalTop, "#,##0.00", "right")
 	totalI := st.xf(xlFont{bold: true}, totalFill, totalTop, "0", "center")
 
-	// 1) 联单分摊：直接复用 loadGroupAlloc（同包函数，全店计算后按 id 取值）。
-	// 它是内存派生、不写库，与首页/排行的口径完全一致。
-	alloc := loadGroupAlloc(sid) // 只算当前店铺的联单分摊，与首页/排行口径一致
+	// 1) 联单分摊：复用调用方已经读进内存的明细来算，口径与 loadGroupAlloc 完全一致，
+	// 但省掉一次全店 items 扫描。它是内存派生、不写库，与首页/排行的口径完全一致。
+	alloc, allocErr := groupAllocFromItems(sid, items)
+	if allocErr != nil {
+		alloc = map[int64]float64{}
+	}
 	// 2) 聚合
 	type monthAgg struct {
 		sales, cost, profit float64

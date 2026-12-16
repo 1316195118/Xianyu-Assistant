@@ -1,0 +1,43 @@
+{
+  "items": [
+    {
+      "cost": 116,
+      "cost_free_count": 0,
+      "margin": 42,
+      "norm": "锚点货a",
+      "product": "锚点货A",
+      "profit": 84,
+      "sales": 200,
+      "sold": 2,
+      "stock": 0,
+      "stock_qty": 0,
+      "unlinked": 0
+    },
+    {
+      "cost": 55,
+      "cost_free_count": 0,
+      "margin": 38.89,
+      "norm": "锚点整单",
+      "product": "锚点整单",
+      "profit": 35,
+      "sales": 90,
+      "sold": 1,
+      "stock": 0,
+      "stock_qty": 0,
+      "unlinked": 0
+    },
+    {
+      "cost": 0,
+      "cost_free_count": 0,
+      "margin": 0,
+      "norm": "锚点陈货",
+      "product": "锚点陈货",
+      "profit": 0,
+      "sales": 0,
+      "sold": 0,
+      "stock": 72,
+      "stock_qty": 1,
+      "unlinked": 0
+    }
+  ]
+}

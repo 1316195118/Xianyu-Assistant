@@ -1,0 +1,22 @@
+{
+  "stale_count": 1,
+  "stale_items": [
+    {
+      "days": "\u003cvolatile\u003e",
+      "id": 7,
+      "product": "锚点陈货",
+      "status": "pending"
+    }
+  ],
+  "stale_threshold": 60,
+  "top_products": [
+    {
+      "product": "锚点整单",
+      "profit": 35,
+      "sales": 90,
+      "settled": false
+    }
+  ],
+  "turnover_days": "\u003cvolatile\u003e",
+  "unsold_count": 1
+}

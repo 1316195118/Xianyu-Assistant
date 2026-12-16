@@ -361,8 +361,8 @@ func handlePriceHint(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := shopID(r)
 	// 联单分摊：手填成本为 0 的卖单，用所在联单按售价占比分摊的单件成本。
-	// 先取完派生数据再打开历史卖单查询，避免多人并发输入时占用两条连接互相等待。
-	alloc := loadGroupAlloc(sid)
+	// 这里只用到「最新一条卖单」的分摊结果，所以读完记录后按需加载它所在联单即可；
+	// 原实现每输入一个商品名就全店算一遍分摊，万条账本下每次白扫 230ms。
 	rows, err := db.Query(`SELECT sell_price, sell_time, id, unit_cost, parent_id FROM items
         WHERE shop_id=? AND product_norm=? AND sell_price>0 AND discarded_at=''
         ORDER BY id DESC LIMIT 100`, sid, nq)
@@ -387,9 +387,6 @@ func handlePriceHint(w http.ResponseWriter, r *http.Request) {
 		if count == 0 {
 			lastPrice, lastTime, lastID = price, tm, id
 			lastCost = unit
-			if lastCost <= 0 {
-				lastCost = alloc[id]
-			}
 			max, min = price, price
 		}
 		sum += price
@@ -404,6 +401,12 @@ func handlePriceHint(w http.ResponseWriter, r *http.Request) {
 	if count == 0 {
 		writeJSON(w, map[string]interface{}{"count": 0})
 		return
+	}
+	if lastCost <= 0 {
+		// 只加载最新卖单所在联单的分摊结果，口径与全店分摊一致。
+		if m := loadGroupAllocForItems(sid, []int64{lastID}); m != nil {
+			lastCost = m[lastID]
+		}
 	}
 	writeJSON(w, map[string]interface{}{
 		"count": count,
@@ -474,11 +477,20 @@ func handleStatsExtras(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 在库与周转统一按实际售出成本冲减，联单内尚未卖完的货也必须保留在库存。
-	alloc := loadGroupAlloc(shopID(r))
+	//
+	// 一次读出全店明细，再用同一批明细算联单分摊：原实现是「loadGroupAlloc 扫
+	// 一遍全表算分摊，再扫一遍全表做统计」，万条账本下多花一次全表扫描。
+	// 这里读的就是全店全部明细，与 loadGroupAlloc 读的是同一批数据，
+	// 两者分摊结果完全等价（TestGroupAllocFromItemsMatchesLoadGroupAlloc 守着）。
 	// 在库与周转必须覆盖全部仍未售出的采购。按记录创建时间截断会把更早入库、
 	// 但后来才补录的库存漏掉，造成首页在库金额、件数和周转三者口径不一致。
-	rows, err := db.Query("SELECT "+itemCols+" FROM items WHERE shop_id=?", shopID(r))
+	items, err := queryItems("shop_id = ?", shopID(r))
 	if err != nil {
+		writeError(w, 500, "统计失败")
+		return
+	}
+	alloc, allocErr := groupAllocFromItems(shopID(r), items)
+	if allocErr != nil {
 		writeError(w, 500, "统计失败")
 		return
 	}
@@ -497,11 +509,7 @@ func handleStatsExtras(w http.ResponseWriter, r *http.Request) {
 	cutoff := time.Now().AddDate(0, 0, -windowDays).Format("2006-01-02")
 	var sales90 float64
 	unsold := 0
-	for rows.Next() {
-		it, e := scanItem(rows)
-		if e != nil {
-			continue
-		}
+	for _, it := range items {
 		// 弃单不进洞察：它不占在库、不计成本，摆进来只会让周转与利润失真
 		if it.Kind == "discarded" {
 			continue
@@ -579,7 +587,6 @@ func handleStatsExtras(w http.ResponseWriter, r *http.Request) {
 			a.profit += it.SellPrice - it.BuyPrice - it.BuyShipping - it.SellShipping - feeAll
 		}
 	}
-	rows.Close()
 	lots = applyHoldingDeductions(lots, saleDeductions)
 	holdingCost := 0.0
 	staleItems := []map[string]interface{}{}

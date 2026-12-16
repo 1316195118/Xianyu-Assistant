@@ -198,7 +198,9 @@ func buildOperationsHealth(sid int64) (opsHealth, error) {
 	if err != nil {
 		return opsHealth{}, err
 	}
-	alloc, err := loadGroupAllocChecked(sid)
+	// 复用刚读进内存的明细算分摊：口径与 loadGroupAllocChecked 完全一致，
+	// 但省掉一次全店 items 扫描。
+	alloc, err := groupAllocFromItems(sid, items)
 	if err != nil {
 		return opsHealth{}, err
 	}

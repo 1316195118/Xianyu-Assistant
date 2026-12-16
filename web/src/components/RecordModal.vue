@@ -1036,7 +1036,7 @@ function onHeadEnd() {
             <i :style="{ background: shopColor }" aria-hidden="true"></i>{{ shopName }}
           </span>
         </h3>
-        <button class="x" @click="emit('close')">×</button>
+        <button class="x" @click="emit('close')" aria-label="关闭">×</button>
       </div>
 
       <div ref="bodyEl" class="modal-body">

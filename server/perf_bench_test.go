@@ -365,6 +365,9 @@ func BenchmarkOtherReadEndpoints(b *testing.B) {
 		{"operations-lots", "/api/operations/lots", handleOperationsLots},
 		{"group-candidates", "/api/groups/candidates", handleGroupCandidates},
 		{"todo-count", "/api/records/todo-count", handleTodoCount},
+		{"trend", "/api/trend", handleTrend},
+		{"product-profit", "/api/product-profit", handleProductProfit},
+		{"price-hint", "/api/records/price-hint?product=测试商品1", handlePriceHint},
 	}
 	for _, c := range cases {
 		c := c
