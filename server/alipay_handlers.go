@@ -473,13 +473,12 @@ func handleAlipayApply(w http.ResponseWriter, r *http.Request) {
 	snap := []aliUndoRow{}
 	n := 0
 	for _, u := range ups {
-		var oldFee, oldWuyou, oldShip, oldNet float64
-		if e := db.QueryRow(`SELECT sell_fee, sell_wuyou_fee, sell_shipping, sell_net FROM items
-            WHERE id=? AND shop_id=?`, u.recID, shop).Scan(&oldFee, &oldWuyou, &oldShip, &oldNet); e != nil {
+		// 一次查齐旧值（含 sell_price），原来拆成两条查询：每行多一次往返。
+		var oldFee, oldWuyou, oldShip, oldNet, price float64
+		if e := db.QueryRow(`SELECT sell_fee, sell_wuyou_fee, sell_shipping, sell_net, sell_price FROM items
+            WHERE id=? AND shop_id=?`, u.recID, shop).Scan(&oldFee, &oldWuyou, &oldShip, &oldNet, &price); e != nil {
 			continue
 		}
-		var price float64
-		db.QueryRow(`SELECT sell_price FROM items WHERE id=? AND shop_id=?`, u.recID, shop).Scan(&price)
 		// 运费：按成交时间推测的值只补空值，保留用户核过的手工运费；
 		// 按发货时间精确匹配的账单记录可信度更高，允许覆盖旧的错误推测值。
 		ship := u.sh

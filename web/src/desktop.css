@@ -60,12 +60,6 @@ html[data-theme="dark"] .brand-mark {
 /* OCR 识别进度条 */
 .ocr-progress-bar { background: linear-gradient(90deg, #8b7cff, #5340db); }
 
-/* 手机端底部 FAB：琥珀 → 电光紫（布局不动，只换色） */
-.tabbar .tab-fab {
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(109, 91, 245, .45);
-}
-
 /* 手机端 Hero 卡：奶油黄 → 冷紫白（布局不动，只换色） */
 .hero-card {
   background: linear-gradient(120deg, #fbfaff 0%, #fff 55%);
@@ -674,7 +668,7 @@ html[data-theme="dark"] .tip {
   }
 
   /* 3) 点击涟漪 */
-  .btn, .btn-primary, .chip, .side-nav button, .side-add, .tab-fab {
+  .btn, .btn-primary, .chip, .side-nav button, .side-add {
     position: relative;
     overflow: hidden;
   }

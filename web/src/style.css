@@ -1334,6 +1334,12 @@ html[data-theme="dark"] .kpi-seg button.on { color: var(--brand); }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); margin-bottom: 14px; }
 .panel-head h3 { margin: 0; font-size: calc(15px * var(--fs-scale)); font-weight: 700; }
 .panel-head .muted { font-size: var(--fs-xs); }
+.panel-head-actions { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+/* 桌面顶栏已有「上传截图」按钮；手机端底栏不放悬浮「+」，改用这里的录入入口 */
+.panel-head .ov-add-link { display: none; }
+@media (max-width: 900px) and (pointer: coarse) {
+  .panel-head .ov-add-link { display: inline-flex; align-items: center; gap: 3px; min-height: 40px; padding: 0 4px; }
+}
 .panel-foot { font-size: var(--fs-xs); margin-top: 12px; line-height: 1.5; }
 
 /* 成本构成 */
@@ -1537,7 +1543,7 @@ html[data-theme="dark"] .chart-tip { background: var(--surface-2); }
      挤成一段时「销售额…」会被折到中间，读起来断句奇怪 */
   .hero-sub { line-height: 1.5; }
   .pf-sales { display: block; }
-  /* 底部 Tab（含中央悬浮按钮） */
+  /* 底部 Tab：6 个入口均分宽度，去掉中央悬浮按钮后每个标签更好点 */
   .tabbar {
     display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: var(--z-tabbar);
     height: calc(62px + env(safe-area-inset-bottom, 0px));
@@ -1548,24 +1554,18 @@ html[data-theme="dark"] .chart-tip { background: var(--surface-2); }
   }
   /* 软键盘会把固定定位的底栏一起顶上来；输入期间收起，失焦后再恢复。 */
   .tabbar.is-input-focus { display: none; }
-  .tabbar > button:not(.tab-fab) {
+  .tabbar > button {
     flex: 1; border: 0; background: transparent; color: var(--text-3);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 3px; font-size: calc(11px * var(--fs-scale)); font-weight: 600; cursor: pointer; padding: 0;
   }
-  .tabbar > button.active:not(.tab-fab) { color: var(--brand-ink); }
-  .tabbar .tab-fab {
-    flex: 0 0 auto; width: 54px; height: 54px; margin: -18px 6px 0 6px; align-self: center;
-    border-radius: 50%; border: 3px solid #fff; background: var(--brand);
-    color: var(--brand-on); display: grid; place-items: center; cursor: pointer;
-    box-shadow: 0 4px 14px rgba(var(--brand-rgb), .45);
-  }
+  .tabbar > button.active { color: var(--brand-ink); }
   .toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 600px) {
   .topbar-titles h1 { font-size: calc(17px * var(--fs-scale)); }
   .topbar-titles p { display: none; }
-  .topbar-add { display: none; }   /* 手机用底部 FAB */
+  .topbar-add { display: none; }   /* 手机顶栏放不下：录入入口在明细页筛选栏与概览页「最近记录」 */
   .main-body { padding: 14px 12px 100px; }
   .hero-card { flex-direction: column; gap: var(--sp-4); padding: 18px; }
   .hero-value { font-size: calc(32px * var(--fs-scale)); }
@@ -1826,10 +1826,9 @@ html[data-theme="dark"] .gc-item-ext b { color: #eccb6b; }
 .gc-actions .btn { flex: 1; }
 
 @media (max-width: 900px) and (pointer: coarse) {
-  /* 4 个 Tab + 中央 FAB：收紧间距与按钮宽度 */
-  .tabbar { padding: 0 2px env(safe-area-inset-bottom, 0px); }
-  .tabbar > button:not(.tab-fab) { font-size: calc(10px * var(--fs-scale)); gap: 2px; }
-  .tabbar .tab-fab { width: 48px; height: 48px; margin: -16px 2px 0 2px; }
+  /* 6 个 Tab 均分宽度：去掉中央悬浮按钮后每个标签约 62px，字号恢复到 11px 更易读 */
+  .tabbar { padding: 0 4px env(safe-area-inset-bottom, 0px); }
+  .tabbar > button { font-size: calc(11px * var(--fs-scale)); gap: 3px; }
   .group-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
@@ -1854,7 +1853,7 @@ html[data-theme="dark"] .gc-item-ext b { color: #eccb6b; }
   .cand-list { max-height: 300px; }
   .cand-score { display: none; }
   .gc-metrics { grid-template-columns: repeat(2, 1fr); }
-  .tabbar > button:not(.tab-fab) { font-size: calc(10px * var(--fs-scale)); }
+  .tabbar > button { font-size: calc(11px * var(--fs-scale)); }
 }
 
 /* 卖出单：N:M 联动买进单多选 */
@@ -1973,12 +1972,12 @@ html[data-theme="dark"] .gc-item-ext b { color: #eccb6b; }
 }
 .side-nav button.active::before { height: 22px; }
 .side-nav button:active { transform: scale(.985); }
-.side-add, .tab-fab {
+.side-add {
   transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-2) ease, background var(--dur-1) ease;
 }
-.side-add:active, .tab-fab:active { transform: scale(.97); }
-.tabbar > button:not(.tab-fab) svg { transition: transform var(--dur-2) var(--ease); }
-.tabbar > button.active:not(.tab-fab) svg { transform: translateY(-2px); }
+.side-add:active { transform: scale(.97); }
+.tabbar > button svg { transition: transform var(--dur-2) var(--ease); }
+.tabbar > button.active svg { transform: translateY(-2px); }
 .badge, .chip, .group-chip {
   transition: background var(--dur-1) ease, border-color var(--dur-1) ease, transform var(--dur-1) var(--ease);
 }
@@ -2482,8 +2481,7 @@ html[data-theme="dark"] .app-header { background: rgba(28,34,43,.88); }
 html[data-theme="dark"] .modal-head,
 html[data-theme="dark"] .modal-foot { background: var(--surface); }
 html[data-theme="dark"] .tabbar { background: rgba(28,34,43,.96); }
-html[data-theme="dark"] .tabbar > button.active:not(.tab-fab) { color: var(--brand); }
-html[data-theme="dark"] .tab-fab { border-color: var(--surface); }
+html[data-theme="dark"] .tabbar > button.active { color: var(--brand); }
 html[data-theme="dark"] .hero-card,
 html[data-theme="dark"] .stat-card.hero { background: linear-gradient(120deg, #2b2617 0%, var(--surface) 60%); border-color: var(--border-strong); }
 html[data-theme="dark"] .engine-card.on { background: var(--brand-soft); box-shadow: 0 0 0 3px rgba(var(--brand-rgb), .2); }
@@ -3486,7 +3484,7 @@ html.theme-anim .input, html.theme-anim .select {
 /* 微交互：统一按压反馈时长与位移，鼠标与触屏手感一致 */
 .btn:active { transform: translateY(1px) scale(.985); }
 .btn:active, .chip:active, .seg button:active,
-.tabbar > button:not(.tab-fab):active, .side-nav button:active, .mp-item:active {
+.tabbar > button:active, .side-nav button:active, .mp-item:active {
   transition-duration: var(--dur-0);
 }
 
@@ -5797,7 +5795,7 @@ html[data-theme="dark"] .discard-dot { background: #4a1b0c; color: #f0997b; }
 }
 
 /* 5) 底部导航：选中项图标轻微放大，配合已有的上移形成「弹一下」 */
-.tabbar > button.active:not(.tab-fab) svg { transform: translateY(-2px) scale(1.06); }
+.tabbar > button.active svg { transform: translateY(-2px) scale(1.06); }
 
 /* 6) 回顶按钮：常态半透明，避免压住列表里的金额，按下再实心 */
 .to-top { opacity: .86; }
@@ -6951,6 +6949,8 @@ html[data-theme="dark"] .record-foot .modal-err {
 
 @media (max-width: 600px) {
   .topbar { column-gap: 8px; }
+  /* 手机上把装饰性 logo 收起来：省出的 32px 给标题，页面名不再被截成「经营…」 */
+  .topbar .topbar-mobile-brand { display: none; }
   .topbar-titles h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .topbar-actions { min-width: 0; gap: 6px; }
   .topbar-actions .shop-switch { position: static; min-width: 0; flex: 0 1 auto; }
@@ -6983,7 +6983,6 @@ html[data-theme="dark"] .record-foot .modal-err {
   .gd-foot { flex-wrap: wrap; padding-bottom: calc(11px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 360px) {
-  .topbar .topbar-mobile-brand { display: none; }
   .topbar-actions .shop-btn { max-width: min(103px, 100%); padding-inline: 7px; gap: 5px; }
   .topbar-actions .scope-pill { padding-inline: 6px; }
   .settle-strip .ss-nums b { font-size: calc(13px * var(--fs-scale)); }
@@ -7106,7 +7105,7 @@ body {
     backdrop-filter: saturate(1.25) blur(20px);
     box-shadow: 0 -8px 30px rgba(20, 26, 40, .10);
   }
-  .tabbar > button:not(.tab-fab) {
+  .tabbar > button {
     position: relative;
     transition: color var(--dur-2) ease, transform var(--dur-1) var(--ease);
   }
@@ -7121,11 +7120,11 @@ body {
       box-shadow var(--dur-2) var(--ease),
       transform var(--dur-2) var(--ease);
   }
-  .tabbar > button.active:not(.tab-fab) .tab-ico {
+  .tabbar > button.active .tab-ico {
     background: var(--brand-soft);
     box-shadow: 0 4px 14px rgba(var(--brand-rgb), .18);
   }
-  .tabbar > button:not(.tab-fab):active .tab-ico { transform: scale(.92); }
+  .tabbar > button:active .tab-ico { transform: scale(.92); }
 }
 
 /* 主按钮在鼠标设备上轻微抬升，按下立即回落；触屏仍保留明确按压反馈。 */

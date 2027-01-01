@@ -102,7 +102,7 @@ export function initInteractions() {
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     const target = e.target instanceof Element
-      ? e.target.closest('.btn, .btn-primary, .chip, .side-nav button, .side-add, .tab-fab')
+      ? e.target.closest('.btn, .btn-primary, .chip, .side-nav button, .side-add')
       : null
     if (!target || target.disabled) return
 

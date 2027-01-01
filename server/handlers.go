@@ -70,7 +70,7 @@ func holdingAgeBand(buyTime string) int {
 	if err != nil {
 		return 0
 	}
-	switch days := int(time.Since(t).Hours() / 24); {
+	switch days := int(reportNow().Sub(t).Hours() / 24); {
 	case days <= 30:
 		return 0
 	case days <= 60:

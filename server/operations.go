@@ -1068,7 +1068,7 @@ func opsAgeDays(s string) int {
 	if t.IsZero() {
 		return 0
 	}
-	days := int(time.Since(t).Hours() / 24)
+	days := int(reportNow().Sub(t).Hours() / 24)
 	if days < 0 {
 		return 0
 	}

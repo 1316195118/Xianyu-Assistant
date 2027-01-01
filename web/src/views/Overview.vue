@@ -681,7 +681,14 @@ const chart = computed(() => {
     <section class="card panel">
       <div class="panel-head">
         <h3>最近记录</h3>
-        <button type="button" class="link" @click="emit('goto-records')">查看全部明细 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+        <div class="panel-head-actions">
+          <!-- 手机端底栏不再放悬浮「+」，这里补一个录入入口，首页依然一键录入 -->
+          <button type="button" class="link ov-add-link" @click="emit('add')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            录入
+          </button>
+          <button type="button" class="link" @click="emit('goto-records')">查看全部明细 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
       </div>
       <div v-if="recent.length" class="recent-list">
         <div v-for="r in recent" :key="r.id" class="recent-row">

@@ -34,6 +34,11 @@ type opsCashflowSummary struct {
 	GeneratedAt string  `json:"generated_at"`
 }
 
+// reportNow 是报表口径的「当前时间」。默认取系统时钟；
+// 黄金快照测试会把它冻结在固定时刻，否则「最近 N 个月」的桶标签
+// 每跨一个自然月就整体平移一格，快照会在每月 1 号无端变红。
+var reportNow = time.Now
+
 // reportMonthCount 解析现金流报告月份数，限制在 1 到 24 个月。
 func reportMonthCount(raw string) int {
 	n, _ := strconv.Atoi(raw)
@@ -121,7 +126,7 @@ func handleOperationsCashflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	months := reportMonthCount(r.URL.Query().Get("months"))
-	now := time.Now()
+	now := reportNow()
 	labels := make([]string, 0, months)
 	byMonth := map[string]*opsCashflowMonth{}
 	for i := months - 1; i >= 0; i-- {
@@ -284,7 +289,7 @@ func batchReportCutoff(raw string) string {
 		return ""
 	}
 	months := reportMonthCount(raw)
-	return time.Now().AddDate(0, -months, 0).Format("2006-01-02")
+	return reportNow().AddDate(0, -months, 0).Format("2006-01-02")
 }
 
 // handleOperationsSupplierProfit 按供应商和采购批次归因成本、回款与利润。

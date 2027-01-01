@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 经营报表的黄金快照。
@@ -171,6 +172,21 @@ func normalizeSnapshot(v interface{}) interface{} {
 	return v
 }
 
+// freezeReportClock 把报表时钟钉在固定时刻（对应快照生成时的月份）。
+//
+// 单据字段能靠 normalizeSnapshot 抹平，但「分桶结构」没法归一化：
+// 现金流按最近 N 个月建桶，桶标签随真实日期整体平移——2026-12 生成的快照
+// 是 2026-01~2026-12，跨年后实际输出变成 2026-02~2027-01，快照就在每月
+// 1 号无端变红。库龄分档（0-30/31-60/…）同理，fixture 里 2026-04/05 的
+// 采购单迟早会从「90 天以上」滑出去。钉死时钟后，快照只反映核算口径。
+func freezeReportClock(t *testing.T) {
+	t.Helper()
+	fixed := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
+	prev := reportNow
+	reportNow = func() time.Time { return fixed }
+	t.Cleanup(func() { reportNow = prev })
+}
+
 // snapshotReports 依次请求四个报表并返回 name -> 归一化后的 JSON 文本。
 func snapshotReports(t *testing.T, h http.Handler) map[string]string {
 	t.Helper()
@@ -243,6 +259,7 @@ func TestGoldenSnapshotHasNoDateDependentFields(t *testing.T) {
 func TestNormalizeSnapshotCoversReportFields(t *testing.T) {
 	h := newExtrasEnv(t)
 	goldenFixture(t)
+	freezeReportClock(t)
 	got := snapshotReports(t, h)
 
 	for name, body := range got {
@@ -277,6 +294,7 @@ func TestNormalizeSnapshotCoversReportFields(t *testing.T) {
 func TestOperationsReportsGolden(t *testing.T) {
 	h := newExtrasEnv(t)
 	goldenFixture(t)
+	freezeReportClock(t)
 	got := snapshotReports(t, h)
 
 	goldenDir := filepath.Join("testdata", "golden")
